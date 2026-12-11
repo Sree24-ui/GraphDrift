@@ -2,6 +2,79 @@
 
 Generated: 2026-08-12T22:33:04
 
+## End-semester detector: burst scan (2026-12-11, current default)
+
+Everything after this section describes the mid-semester detector, which
+`enable_burst_scan: false` restores. Method: PROJECT.md §3.9. Harness:
+`python -m evaluation.eval_endsem`; raw numbers in `data/endsem_eval.json` and
+`data/endsem_speed.json`.
+
+### Headline: same seeds, accounts, labels and metrics as the hybrid row
+
+| Seed | Mid F1 | End F1 | Mid P / R / FPR | End P / R / FPR |
+|---|---|---|---|---|
+| 42 | 0.703 | 0.994 | 0.725 / 0.682 / 0.193 | 1.000 / 0.988 / 0.000 |
+| 123 | 0.763 | 0.947 | 0.707 / 0.828 / 0.173 | 0.913 / 0.984 / 0.047 |
+| 7 | 0.588 | 0.769 | 0.536 / 0.652 / 0.203 | 0.938 / 0.652 / 0.016 |
+| 2026 | 0.720 | 0.943 | 0.800 / 0.655 / 0.184 | 0.990 / 0.900 / 0.010 |
+| 99 | 0.679 | 0.906 | 0.783 / 0.600 / 0.202 | 0.888 / 0.925 / 0.141 |
+| **mean** | 0.691 ± 0.065 | **0.912 ± 0.086** | 0.710 / 0.683 / 0.191 | 0.946 / 0.890 / 0.043 |
+
+### Where it is better, and where it is worse
+
+| Test (runs flagged) | Mid-semester | End-semester |
+|---|---|---|
+| Adversarial `standard`, `straddle_15`, `minimal_ring` | 5/5 each | 5/5 each |
+| Adversarial `straddle_60`, `diluted_hub` | 0/5 each | **5/5 each** |
+| Accounts flagged, fraud-free traffic, 30 checks | mean 16.0, max 19 | **0** |
+| Scenario: small ring, hub flagged | 1/10 | **10/10** |
+| Scenario: split mule, a hub flagged | 0/10 | **10/10** |
+| Scenario: classic, ordinary amounts, slow drip | 10/10 each | 10/10 each |
+| Scenario: 55-minute ring (written to beat the burst scan) | 10/10 | **0/10, worse** |
+| False alarm: busy shop, payroll, split bill | 10/10 each | **0/10 each** |
+| False alarm: event organiser (9 in, 3 out) | 10/10 | 10/10, unchanged |
+
+The mid-semester 10/10 on the 55-minute ring is not discrimination: it flagged
+all four innocent look-alikes as well.
+
+### Honesty notes
+
+- **The published seeds are nearly, not perfectly, held out.** The detector was
+  developed on seeds 11–15. The five published seeds were scored three times:
+  one window with E ≤ 0.05 (F1 0.884), two windows with E ≤ 0.01 (0.911), two
+  windows with E ≤ 0.05 (0.912, shipped). The last step was made because the
+  stricter limit missed the small-ring and split-mule scenarios (E = 0.049 and
+  0.033), not because of the headline.
+- **The limit of 0.05 is optimistic.** On 30 other seeds of fraud-free traffic,
+  9 of 120 scans raised a chance burst (7.5%), because simulated traffic is
+  clumpier than Poisson. The 0 in the table is the published seeds' luck.
+- **Variance rose:** F1 std 0.065 → 0.086. Seed 7's recall did not improve.
+- **Knob sensitivity (dev seeds):** F1 stays 0.906–0.919 across every sweep
+  except adding a 40-minute window (0.848).
+
+### External data: no signal, despite how it looks
+
+On the IBM slice the burst scan flags 12 hubs out of 205,693 accounts, and all 12
+carry a laundering label (base rate 0.76%). **That is an artifact.** They are 12
+of the 13 busiest accounts in the slice; the 12 busiest are all labelled too,
+because an account with hundreds of payments almost always touched one bad one.
+Of the 459 accounts in those bursts only 13 are labelled. Ranking by volume does
+as well. PaySim's final hour contains no labelled fraud, and nothing is flagged.
+
+### Cycle time
+
+Median seconds, one machine, same databases:
+
+| Accounts | Mid-semester | End-semester | |
+|---|---|---|---|
+| 500 | 0.337 | 0.060 | 5.6× |
+| 1,000 | 0.743 | 0.097 | 7.7× |
+| 2,500 | 1.843 | 0.233 | 7.9× |
+| 5,000 | 5.842 | **0.551** | **10.6×** |
+
+The 60-minute Louvain pass and the peripheral cascade no longer run; the burst
+scan itself is 0.056 s of the 0.551 s.
+
 ## Datasets
 
 - **Internal snapshot (historical single run):** `graphdrift_snapshot_2026-08-12.db` — fusion F1=0.625 is **one seed**, not the system estimate. See **Multi-seed synthetic snapshot robustness**.
@@ -984,6 +1057,9 @@ The following breakdown is for `graphdrift_snapshot_2026-08-12.db` only. Do not 
 **Coverage:** 69 of 91 fraud-involved accounts in that window had <3 txs and never entered the scored universe. Fusion's 0.625 F1 is recall on the 22 scored accounts, not on all attack participants.
 
 ### Future work: scale-invariant burst features
+
+**Done in December 2026:** this is the burst scan at the top of this file. The
+paragraph below is why it was needed.
 
 `straddle_60` remains open. The 60-minute scale ranks a ~3-minute burst by
 rate, so 10-12 transactions over a 60-minute denominator lands at velocity-rank

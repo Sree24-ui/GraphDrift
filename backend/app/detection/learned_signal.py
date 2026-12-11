@@ -27,10 +27,6 @@ import math
 from dataclasses import dataclass
 
 import numpy as np
-from scipy import stats
-from sklearn.dummy import DummyClassifier
-from sklearn.metrics import make_scorer, precision_score
-from sklearn.model_selection import StratifiedGroupKFold, cross_validate
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -126,7 +122,9 @@ def training_set(db: Session) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 
 
 def _new_model():
-    # Imported here so the default pipeline never loads LightGBM.
+    # Imported here so the default pipeline never loads LightGBM. Likewise
+    # scikit-learn and scipy.stats below: together they were most of the
+    # server's start-up time and half its memory.
     from lightgbm import LGBMClassifier
 
     # ponytail: fixed small-data hyperparameters, no tuning; add nested-CV
@@ -152,6 +150,8 @@ def _corrected_p_value(diff: np.ndarray) -> float:
     Repeated-CV folds share training data, so a plain t-test overstates
     confidence; the correction inflates the variance by test/train size.
     """
+    from scipy import stats
+
     mean = float(np.mean(diff))
     var = float(np.var(diff, ddof=1))
     if var == 0.0:
@@ -170,6 +170,10 @@ def evaluate(X: np.ndarray, y: np.ndarray, groups: np.ndarray) -> dict:
     per-fold differences are paired. Beating the baselines means both one-sided
     corrected p-values are below 0.05.
     """
+    from sklearn.dummy import DummyClassifier
+    from sklearn.metrics import make_scorer, precision_score
+    from sklearn.model_selection import StratifiedGroupKFold, cross_validate
+
     cv = [
         split
         for repeat in range(CV_REPEATS)

@@ -1,6 +1,7 @@
 import asyncio
 import json
 import time
+from contextlib import suppress
 from datetime import datetime
 
 from fastapi import (
@@ -32,6 +33,7 @@ _last_cycle_peak_fused_score: float = 0.0
 # subprotocols. The client offers ["bearer", <token>]; in the URL the token
 # would be written to every access log along the way.
 BEARER_SUBPROTOCOL = "bearer"
+SEND_TIMEOUT_SECONDS = 2.0
 
 
 def _offered_token(websocket: WebSocket) -> str | None:
@@ -46,6 +48,7 @@ def _iso_timestamp(value: datetime | None = None) -> str:
 class ConnectionManager:
     def __init__(self) -> None:
         self._connections: set[WebSocket] = set()
+        self._closing: set[asyncio.Task] = set()
 
     async def connect(self, websocket: WebSocket) -> None:
         await websocket.accept(subprotocol=BEARER_SUBPROTOCOL)
@@ -59,20 +62,31 @@ class ConnectionManager:
         return len(self._connections)
 
     async def broadcast(self, message: dict) -> None:
-        if not self._connections:
-            return
+        """Send to every client at once, dropping any that has stopped reading.
 
+        A client that is connected but not reading (a sleeping laptop, a dead
+        phone link) blocks its own send forever. Sent one at a time with no
+        limit, it froze the feed for everyone and the simulator with it.
+        """
         payload = json.dumps(message, default=str)
-        dead: list[WebSocket] = []
 
-        for websocket in list(self._connections):
+        async def send(websocket: WebSocket) -> None:
             try:
-                await websocket.send_text(payload)
+                await asyncio.wait_for(websocket.send_text(payload), SEND_TIMEOUT_SECONDS)
             except Exception:
-                dead.append(websocket)
+                self.disconnect(websocket)
+                # Closed in the background, since that can stall too. The
+                # browser reconnects when it comes back.
+                task = asyncio.create_task(self._close(websocket))
+                self._closing.add(task)
+                task.add_done_callback(self._closing.discard)
 
-        for websocket in dead:
-            self._connections.discard(websocket)
+        await asyncio.gather(*map(send, list(self._connections)))
+
+    @staticmethod
+    async def _close(websocket: WebSocket) -> None:
+        with suppress(Exception):
+            await websocket.close(code=status.WS_1013_TRY_AGAIN_LATER)
 
 
 live_feed_manager = ConnectionManager()

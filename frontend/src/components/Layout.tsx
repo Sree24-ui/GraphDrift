@@ -30,18 +30,14 @@ export default function Layout() {
     <div className="relative flex min-h-screen overflow-hidden">
       <AppBackground />
 
-      <aside aria-label="Sidebar" className="fixed left-0 top-0 z-50 hidden h-full w-64 flex-col rounded-r-xl border-r border-primary/10 bg-surface/60 py-6 shadow-glacier backdrop-blur-xl md:flex">
-        <div className="mb-8 flex items-center gap-3 px-6">
+      <aside aria-label="Sidebar" className="fixed left-0 top-0 z-50 hidden h-full w-56 flex-col rounded-r-xl border-r border-primary/10 bg-surface/60 py-6 shadow-glacier backdrop-blur-xl md:flex">
+        <div className="mb-8 flex items-center gap-3 px-5">
           <div className="flex h-10 w-10 items-center justify-center rounded-full border border-primary/30 bg-primary/20 text-primary shadow-primary-glow">
             <MaterialIcon name="hub" size={20} />
           </div>
           <div>
-            <h1 className="font-headline text-xl font-semibold tracking-tight text-primary">
-              FraudGraph
-            </h1>
-            <p className="text-xs font-medium uppercase tracking-wider text-on-surface-variant">
-              Fraud Detection
-            </p>
+            <p className="text-xl font-semibold tracking-tight text-primary">FraudGraph</p>
+            <p className="text-xs text-on-surface-variant">UPI mule detection</p>
           </div>
         </div>
 
@@ -71,7 +67,7 @@ export default function Layout() {
           ))}
         </nav>
 
-        <div className="mt-auto px-6">
+        <div className="mt-auto px-4">
           <div className="glass-panel rounded-xl p-3 transition-colors hover:bg-primary/5">
             <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-full border border-primary/20 bg-gradient-to-br from-primary/20 to-tertiary/10 text-primary">
@@ -94,7 +90,7 @@ export default function Layout() {
         </div>
       </aside>
 
-      <main className="relative z-10 flex min-h-screen min-w-0 flex-1 flex-col md:ml-64">
+      <main className="relative z-10 flex min-h-screen min-w-0 flex-1 flex-col md:ml-56">
         <header className="sticky top-0 z-40 flex items-center justify-between border-b border-primary/10 bg-surface/60 px-4 py-3 backdrop-blur-lg md:hidden">
           <div className="flex items-center gap-2">
             <MaterialIcon name="hub" className="text-primary" size={22} />

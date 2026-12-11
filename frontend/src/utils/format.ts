@@ -18,10 +18,10 @@ export function formatRelativeTime(isoTimestamp: string): string {
 
 export function formatPatternType(pattern: string): string {
   if (pattern === 'peripheral_structural') {
-    return 'Structural association'
+    return 'Linked to a flagged account'
   }
   if (pattern === 'fan_in_fan_out') {
-    return 'Fan-in / fan-out'
+    return 'Collects, then pays out'
   }
   if (pattern === 'ring_sender') {
     return 'Paid into a ring'

@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 
 import numpy as np
 import pytest
+from sklearn import model_selection
 
 from app.constants import ENABLE_LEARNED_SIGNAL, GDI_MAX, LEARNED_SIGNAL_MIN_LABELS_PER_CLASS
 from app.detection import fusion, learned_signal
@@ -257,13 +258,13 @@ def test_account_grouped_folds_never_split_an_account(monkeypatch):
     X = rng.normal(size=(120, 11))
     X[:, 0] = groups  # a model could memorise the account from this column
     seen = []
-    real_cross_validate = learned_signal.cross_validate
+    real_cross_validate = model_selection.cross_validate
 
     def spy(estimator, X, y, *, cv, scoring):
         seen.append(cv)
         return real_cross_validate(estimator, X, y, cv=cv, scoring=scoring)
 
-    monkeypatch.setattr(learned_signal, "cross_validate", spy)
+    monkeypatch.setattr(model_selection, "cross_validate", spy)
     ev = learned_signal.evaluate(X, y, groups)
     assert ev["n_accounts"] == 24
     for train, test in seen[0]:

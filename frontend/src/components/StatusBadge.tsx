@@ -1,4 +1,5 @@
 import type { AlertStatus } from '../api/types'
+import { STATUS_LABELS } from '../utils/alertActions'
 
 interface StatusBadgeProps {
   status: AlertStatus
@@ -14,18 +15,10 @@ const styles: Record<AlertStatus, string> = {
     'border-outline-variant/50 bg-surface-bright/30 text-on-surface-variant italic',
 }
 
-const labels: Record<AlertStatus, string> = {
-  new: 'New',
-  reviewing: 'Reviewing',
-  confirmed: 'Confirmed',
-  false_positive: 'False Positive',
-  auto_closed: 'Auto-closed',
-}
-
 const titles: Partial<Record<AlertStatus, string>> = {
   auto_closed:
-    'Aged out of the active queue without analyst action — not cleared as benign',
-  false_positive: 'Analyst marked as not fraudulent',
+    'Nobody reviewed it in time. It was not cleared as harmless.',
+  false_positive: 'A reviewer decided this is not fraud',
 }
 
 export default function StatusBadge({ status, className = '' }: StatusBadgeProps) {
@@ -33,12 +26,12 @@ export default function StatusBadge({ status, className = '' }: StatusBadgeProps
     <span
       title={titles[status]}
       className={[
-        'inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide',
+        'inline-flex whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-semibold',
         styles[status],
         className,
       ].join(' ')}
     >
-      {labels[status]}
+      {STATUS_LABELS[status]}
     </span>
   )
 }

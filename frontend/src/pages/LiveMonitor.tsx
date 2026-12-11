@@ -17,65 +17,23 @@ interface MetricCardProps {
   /** null renders the placeholder: an unknown count must not read as zero. */
   value: number | null
   icon: string
-  accent?: 'primary' | 'tertiary' | 'error'
+  accent: string
   trend?: string
-  trendUp?: boolean
 }
 
-function MetricCard({
-  label,
-  value,
-  icon,
-  accent = 'primary',
-  trend,
-  trendUp = true,
-}: MetricCardProps) {
-  const iconColor =
-    accent === 'error'
-      ? 'text-error/80'
-      : accent === 'tertiary'
-        ? 'text-tertiary/70'
-        : 'text-primary/70'
-
-  const gradientClass =
-    accent === 'error'
-      ? 'from-error/10'
-      : accent === 'tertiary'
-        ? 'from-tertiary/10'
-        : 'from-primary/10'
-
-  const cardBorder =
-    accent === 'error'
-      ? 'border-error/20 shadow-[0_0_15px_rgba(255,107,107,0.08)]'
-      : ''
-
-  const trendColor = trendUp ? 'text-emerald-400 bg-emerald-400/10' : 'text-error bg-error/10'
-
+function MetricCard({ label, value, icon, accent, trend }: MetricCardProps) {
   return (
-    <div className={`kpi-card ${cardBorder}`}>
-      <div
-        className={`kpi-card-gradient absolute inset-0 bg-gradient-to-br ${gradientClass} to-transparent`}
-      />
-      <div className="relative z-10 flex items-start justify-between">
+    <div className="kpi-card">
+      <div className="flex items-start justify-between">
         <h2 className="text-sm font-medium text-on-surface-variant">{label}</h2>
-        <MaterialIcon name={icon} className={iconColor} size={20} />
+        <MaterialIcon name={icon} className={accent} size={20} />
       </div>
-      <div className="relative z-10 mt-2 flex items-baseline gap-2">
+      <div className="mt-1 flex items-baseline gap-2">
         <AnimatedNumber
           value={value}
-          className="font-display text-3xl font-bold tabular-nums tracking-tight text-on-surface"
+          className="text-3xl font-semibold tabular-nums tracking-tight text-on-surface"
         />
-        {trend && (
-          <span
-            className={`flex items-center rounded px-1.5 py-0.5 text-xs font-medium ${trendColor}`}
-          >
-            <MaterialIcon
-              name={trendUp ? 'arrow_upward' : 'arrow_downward'}
-              size={14}
-            />
-            {trend}
-          </span>
-        )}
+        {trend && <span className="text-xs font-medium text-on-surface-variant">{trend}</span>}
       </div>
     </div>
   )
@@ -190,51 +148,45 @@ export default function LiveMonitor() {
     }
   }, [])
 
-  const statusLabel =
-    timelineMode === 'replay' ? 'replay' : connectionStatus
+  const status =
+    timelineMode === 'replay'
+      ? { label: 'Replay', tone: 'border-tertiary/40 bg-tertiary/10 text-tertiary' }
+      : connectionStatus === 'connected'
+        ? { label: 'Live', tone: 'status-live' }
+        : connectionStatus === 'connecting'
+          ? { label: 'Connecting…', tone: 'border-tertiary/40 bg-tertiary/10 text-tertiary' }
+          : { label: 'Disconnected', tone: 'border-error/40 bg-error/10 text-error' }
 
   return (
-    <div className="flex h-[calc(100vh-5rem)] flex-col gap-5 overflow-y-auto md:h-[calc(100vh-3rem)] xl:overflow-hidden">
-      <div className="flex shrink-0 items-center justify-between gap-4">
+    <div className="flex flex-col gap-4 xl:h-[calc(100vh-4rem)]">
+      <header className="flex shrink-0 items-start justify-between gap-4">
         <div>
-          <h1 className="page-title glacier-text-glow">Live Monitor</h1>
-          <p className="page-subtitle mt-1">
-            Real-time UPI transaction graph and fraud alerts
-          </p>
+          <h1 className="page-title">Live Monitor</h1>
+          <p className="page-subtitle">UPI payments as they happen, and the accounts that look like mules.</p>
         </div>
         <span
-          className={[
-            'flex items-center gap-1.5 rounded-full border px-3 py-1 text-[10px] font-semibold uppercase tracking-wide',
-            timelineMode === 'replay'
-              ? 'border-tertiary/40 bg-tertiary/10 text-tertiary'
-              : connectionStatus === 'connected'
-                ? 'status-live'
-                : connectionStatus === 'connecting'
-                  ? 'border-tertiary/40 bg-tertiary/10 text-tertiary'
-                  : 'border-error/40 bg-error/10 text-error',
-          ].join(' ')}
+          className={`flex shrink-0 items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold ${status.tone}`}
         >
-          {connectionStatus === 'connected' && timelineMode === 'live' && (
-            <span className="live-dot" aria-hidden />
-          )}
-          {statusLabel}
+          {status.tone === 'status-live' && <span className="live-dot" aria-hidden />}
+          {status.label}
         </span>
-      </div>
+      </header>
 
-      <div className="grid shrink-0 grid-cols-1 gap-4 md:grid-cols-3">
+      <div className="grid shrink-0 grid-cols-1 gap-4 sm:grid-cols-3">
         <MetricCard
-          label="Active Nodes"
+          label="Active accounts"
           value={displayMetrics.active_node_count}
-          icon="grain"
+          icon="group"
+          accent="text-primary"
         />
         <MetricCard
-          label="Live Edges"
+          label="Payment connections"
           value={displayMetrics.live_edge_count}
-          icon="timeline"
-          accent="tertiary"
+          icon="sync_alt"
+          accent="text-tertiary"
         />
         <MetricCard
-          label="Anomalies Detected"
+          label={timelineMode === 'replay' ? 'Flagged accounts' : 'Open alerts'}
           value={
             // The graph fallback cannot know the open-alert count, so show it as
             // unknown until the first metrics message instead of a false 0.
@@ -242,15 +194,14 @@ export default function LiveMonitor() {
               ? displayMetrics.active_alert_count
               : null
           }
-          icon="gpp_maybe"
-          accent="error"
-          trend={newAlertCount > 0 ? `${newAlertCount} new` : undefined}
-          trendUp
+          icon="warning"
+          accent="text-error"
+          trend={timelineMode === 'live' && newAlertCount > 0 ? `${newAlertCount} new` : undefined}
         />
       </div>
 
       {timelineMode === 'live' && connectionStatus === 'disconnected' && (
-        <ErrorBanner message="Live feed disconnected — graph may be stale. Reconnecting automatically…" />
+        <ErrorBanner message="Lost the live connection, so this may be out of date. Reconnecting…" />
       )}
 
       <div className="relative grid min-w-0 shrink-0 grid-cols-1 gap-5 xl:min-h-0 xl:flex-1 xl:shrink xl:grid-cols-[minmax(0,1fr)_minmax(280px,320px)]">
@@ -259,7 +210,7 @@ export default function LiveMonitor() {
             <div className="text-center">
               <div className="mx-auto mb-3 h-8 w-8 animate-spin rounded-full border-2 border-primary/20 border-t-primary" />
               <p className="text-sm text-on-surface-variant">
-                Loading graph snapshot…
+                Loading payments…
               </p>
             </div>
           </div>
@@ -267,13 +218,10 @@ export default function LiveMonitor() {
 
         <div className="flex min-w-0 flex-col gap-3 xl:min-h-0">
           <div className="glass-panel-elevated flex flex-1 flex-col overflow-hidden rounded-2xl xl:min-h-0">
-            <div className="z-20 flex items-center justify-between border-b border-primary/10 bg-surface/40 px-4 py-3">
-              <h2 className="flex items-center gap-2 text-base font-semibold text-on-surface">
-                <span className="h-2 w-2 animate-pulse rounded-full bg-primary" />
-                Network Topology
-              </h2>
-            </div>
-            <div className="relative min-h-[360px] flex-1 bg-[radial-gradient(circle_at_center,rgba(125,211,252,0.05)_0%,transparent_70%)]">
+            <h2 className="border-b border-primary/10 bg-surface/40 px-4 py-3 text-base font-semibold text-on-surface">
+              Payment network
+            </h2>
+            <div className="relative min-h-[360px] flex-1 xl:min-h-0">
               <GraphView
                 mode={timelineMode}
                 staticSnapshot={

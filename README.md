@@ -57,8 +57,9 @@ the CSV at `/api/reports/export`. Both `analyst` and `admin` can read; only
 unauthenticated route, so deployment health checks keep working.
 
 The `/ws/live-feed` WebSocket is authenticated too. A browser cannot set an
-`Authorization` header on a WebSocket handshake, so the same JWT is passed as
-a `?token=` query parameter and validated identically. An absent or invalid
+`Authorization` header on a WebSocket handshake, so the same JWT is offered as
+a subprotocol (`["bearer", token]`) and validated identically. A token in the
+URL is refused, because servers log URLs. An absent or invalid
 token is refused during the handshake, before the connection is accepted, so
 the client sees the upgrade rejected with `HTTP 403` rather than a connected
 socket that closes. Because the token is only presented at the handshake, the
@@ -96,8 +97,8 @@ They remain available in development.
 ## Pre-demo reset (recommended)
 
 Before a live demo or recording, reset accumulated simulation data so alerts
-start from zero and build up a small, legible queue over the first 15–20
-minutes instead of inheriting a long-session backlog (hundreds of open alerts).
+start from one hour of fresh traffic instead of inheriting a long-session
+backlog (hundreds of open alerts).
 
 From the `backend/` folder with your virtualenv active:
 
@@ -108,15 +109,15 @@ python scripts/reset_demo_data.py
 Type `yes` when prompted — this **permanently deletes** all rows in
 `transactions`, `alerts`, `account_score_history`, and `accounts`.
 
-Then **restart the backend server** so the in-memory simulation account pool
-is re-seeded from the empty database:
+Then **restart the backend server**. On an empty database it writes one hour of
+traffic and its alerts before going live:
 
 ```bash
 uvicorn app.main:app --reload
 ```
 
-After restart, open the Alert Queue (`/alerts`) and let the simulator run for
-15–20 minutes; you should see a fresh, manageable set of cases accumulate.
+After about half a minute, open the Alert Queue (`/alerts`) for the cases, or the
+Attack Lab (`/lab`) to stage one yourself.
 
 ## Frontend Setup
 

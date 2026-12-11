@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import {
-  API_BASE_URL,
   errorMessage,
   getHealthStatus,
   getSettings,
@@ -20,6 +19,7 @@ import {
   saveDefaultConfidenceFilter,
   saveDefaultStatusFilter,
 } from '../utils/settingsPreferences'
+import { STATUS_OPTIONS } from '../utils/alertActions'
 import {
   BURST_MAX_EXPECTED_FALSE_ALARMS,
   CALIBRATION_STEP_PERCENT_POINTS,
@@ -29,15 +29,6 @@ import {
   MANUAL_ALERT_TOP_PERCENT_MAX,
   MANUAL_ALERT_TOP_PERCENT_MIN,
 } from '../knobs'
-
-const STATUS_OPTIONS: { value: AlertStatus | 'all'; label: string }[] = [
-  { value: 'new', label: 'New' },
-  { value: 'reviewing', label: 'Reviewing' },
-  { value: 'confirmed', label: 'Confirmed' },
-  { value: 'false_positive', label: 'False Positive' },
-  { value: 'auto_closed', label: 'Auto-closed' },
-  { value: 'all', label: 'All' },
-]
 
 const CONFIDENCE_OPTIONS: { value: ConfidenceLevel | 'all'; label: string }[] =
   [
@@ -234,14 +225,10 @@ export default function Settings() {
   }
 
   return (
-    <div className="mx-auto flex h-full max-w-6xl flex-col gap-8 overflow-y-auto">
+    <div className="flex flex-col gap-5">
       <header>
-        <h1 className="font-headline text-3xl font-semibold tracking-tight text-on-surface glacier-text-glow">
-          System Configuration
-        </h1>
-        <p className="mt-2 text-on-surface-variant">
-          Manage detection parameters and operational preferences.
-        </p>
+        <h1 className="page-title">Settings</h1>
+        <p className="page-subtitle">How the detector decides, and what the Alert Queue shows first.</p>
       </header>
 
       {error && <ErrorBanner message={error} onRetry={fetchSettings} />}
@@ -254,24 +241,24 @@ export default function Settings() {
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <section className={`${sectionClass(true)} lg:col-span-2`}>
-          <h2 className="mb-6 flex items-center gap-3 text-xl font-semibold text-on-surface">
+          <h2 className="mb-4 flex items-center gap-3 text-lg font-semibold text-on-surface">
             <MaterialIcon name="tune" className="text-primary" size={22} />
-            Detection Sensitivity
+            Detection sensitivity
           </h2>
 
         {ENABLE_BURST_SCAN ? (
           <div className="max-w-prose space-y-3 text-sm text-on-surface-variant">
             <p>
-              An account is flagged when a run of payments through it would happen by chance
-              in fewer than{' '}
+              An account is flagged when a burst of payments through it is too unlikely to be
+              chance: fewer than{' '}
               <span className="tabular-nums text-on-surface">
                 one in {Math.round(1 / BURST_MAX_EXPECTED_FALSE_ALARMS)}
               </span>{' '}
-              full scans. No fixed share of accounts is flagged, so quiet traffic can raise no alerts at all.
+              full scans would show one like it. When nothing unusual is happening, nothing is flagged.
             </p>
             <p>
-              The limit is set in <code>shared/detection_knobs.json</code>, so the detector and
-              this page always agree.
+              The detector and this page read that limit from the same file,{' '}
+              <code>shared/detection_knobs.json</code>.
             </p>
           </div>
         ) : loading ? (
@@ -322,47 +309,38 @@ export default function Settings() {
         )}
         </section>
 
-        <section className={`${sectionClass()} relative overflow-hidden`}>
-          <div className="pointer-events-none absolute -right-20 -top-20 h-40 w-40 rounded-full bg-primary/10 blur-3xl" />
-          <h2 className="relative z-10 mb-6 flex items-center gap-3 text-xl font-semibold text-on-surface">
+        <section className={sectionClass()}>
+          <h2 className="mb-4 flex items-center gap-3 text-lg font-semibold text-on-surface">
             <MaterialIcon name="dns" className="text-primary" size={22} />
-            System Status
+            System status
           </h2>
-          <dl className="relative z-10 space-y-4 text-sm">
+          <dl className="space-y-4 text-sm">
             <div className="flex items-center justify-between">
-              <dt className="text-on-surface-variant">Backend health</dt>
+              <dt className="text-on-surface-variant">Server</dt>
               <dd className="flex items-center gap-2 text-on-surface">
-                <span className="h-2 w-2 animate-pulse rounded-full bg-primary shadow-[0_0_8px_rgba(125,211,252,0.8)]" />
-                {healthStatus}
+                <span
+                  className={`h-2 w-2 rounded-full ${healthStatus === 'ok' ? 'bg-emerald-400' : 'bg-error'}`}
+                />
+                {healthStatus === 'ok' ? 'Running' : healthStatus}
               </dd>
             </div>
             <div className="flex items-center justify-between">
-              <dt className="text-on-surface-variant">WebSocket feed</dt>
+              <dt className="text-on-surface-variant">Live feed</dt>
               <dd className="capitalize text-on-surface">{wsStatus}</dd>
             </div>
             <div className="flex items-center justify-between">
-              <dt className="text-on-surface-variant">Mule attack rate</dt>
+              <dt className="text-on-surface-variant">Simulated mule rings</dt>
               <dd className="tabular-nums text-on-surface">
-                {(simMule * 100).toFixed(2)}%
+                {(simMule * 100).toFixed(2)}% of steps
               </dd>
             </div>
             <div className="flex items-center justify-between">
-              <dt className="text-on-surface-variant">Slow-drip rate</dt>
+              <dt className="text-on-surface-variant">Simulated slow rings</dt>
               <dd className="tabular-nums text-on-surface">
-                {(simSlow * 100).toFixed(2)}%
+                {(simSlow * 100).toFixed(2)}% of steps
               </dd>
             </div>
           </dl>
-          <div className="relative z-10 pt-4">
-            <a
-              href={`${API_BASE_URL}/docs`}
-              target="_blank"
-              rel="noreferrer"
-              className="text-xs text-primary hover:underline"
-            >
-              {API_BASE_URL}/docs
-            </a>
-          </div>
         </section>
 
         {/* Auto-calibration tunes the top-share cutoff, which the burst scan does not use. */}
@@ -478,15 +456,13 @@ export default function Settings() {
         )}
 
         <section className={`${sectionClass()} lg:col-span-3`}>
-          <h2 className="mb-6 flex items-center gap-3 text-xl font-semibold text-on-surface">
+          <h2 className="mb-4 flex items-center gap-3 text-lg font-semibold text-on-surface">
             <MaterialIcon name="dynamic_feed" className="text-primary" size={22} />
-            Queue Preferences
+            Alert Queue starts with
           </h2>
           <div className="grid gap-8 md:grid-cols-2">
             <div>
-              <p className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-on-surface-variant">
-                Default status filter
-              </p>
+              <p className="mb-2 text-sm text-on-surface-variant">Status</p>
               <div className="flex flex-wrap gap-1.5">
                 {STATUS_OPTIONS.map((opt) => (
                   <button
@@ -502,9 +478,7 @@ export default function Settings() {
             </div>
 
             <div>
-              <p className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-on-surface-variant">
-                Default confidence filter
-              </p>
+              <p className="mb-2 text-sm text-on-surface-variant">Risk</p>
               <div className="flex flex-wrap gap-1.5">
                 {CONFIDENCE_OPTIONS.map((opt) => (
                   <button

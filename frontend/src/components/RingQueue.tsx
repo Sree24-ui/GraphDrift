@@ -13,7 +13,12 @@ import type {
 import { useMotionTransition } from '../hooks/useMotionTransition'
 import { useQueueShortcuts } from '../hooks/useQueueShortcuts'
 import { useToast } from '../hooks/useToast'
-import { canTransitionTo, getQuickActions } from '../utils/alertActions'
+import {
+  actionButtonClass,
+  canTransitionTo,
+  getQuickActions,
+  STATUS_LABELS,
+} from '../utils/alertActions'
 import { formatRelativeTime, isPeripheralStructural } from '../utils/format'
 import AlertExplainability from './AlertExplainability'
 import ConfidenceBadge from './ConfidenceBadge'
@@ -22,31 +27,15 @@ import LoadingSpinner from './LoadingSpinner'
 import MaterialIcon from './MaterialIcon'
 import PeripheralStructuralBadge from './PeripheralStructuralBadge'
 import ShortcutHint from './ShortcutHint'
-import RiskScorePill from './RiskScorePill'
 import StatusBadge from './StatusBadge'
 import TableSkeleton from './TableSkeleton'
 
-const PAGE_SIZE = 25
-
-function actionButtonClass(variant: 'primary' | 'danger' | 'neutral'): string {
-  const base =
-    'rounded-lg border px-3 py-1.5 text-xs font-medium transition-all disabled:cursor-not-allowed disabled:opacity-40'
-  switch (variant) {
-    case 'primary':
-      return `${base} border-primary/20 bg-primary/10 text-primary hover:bg-primary/20`
-    case 'danger':
-      return `${base} border-error/40 bg-error/10 text-error hover:bg-error/20`
-    default:
-      return `${base} border-primary/10 text-on-surface hover:border-primary/30 hover:text-primary`
-  }
-}
-
 function roleLabel(role: string): string {
-  if (role === 'hub') return 'Hub'
-  if (role === 'fan-in') return 'Fan-in'
-  if (role === 'fan-out') return 'Fan-out'
-  if (role === 'peripheral') return 'Peripheral'
-  return 'Core'
+  if (role === 'hub') return 'Suspected mule'
+  if (role === 'fan-in') return 'Paid in'
+  if (role === 'fan-out') return 'Got paid'
+  if (role === 'peripheral') return 'Linked'
+  return 'Member'
 }
 
 interface RingQueueProps {
@@ -56,8 +45,6 @@ interface RingQueueProps {
 
 export default function RingQueue({ queryParams, onTotalChange }: RingQueueProps) {
   const [items, setItems] = useState<RingListItem[]>([])
-  const [total, setTotal] = useState(0)
-  const [totalPages, setTotalPages] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [expandedId, setExpandedId] = useState<string | null>(null)
@@ -66,22 +53,16 @@ export default function RingQueue({ queryParams, onTotalChange }: RingQueueProps
   const tableRef = useRef<HTMLDivElement>(null)
   const rowTransition = useMotionTransition()
 
-  const page = queryParams.page ?? 1
-
   const fetchRings = useCallback(async () => {
     setLoading(true)
     setError(null)
     try {
-      const response = await getRings({ ...queryParams, page_size: PAGE_SIZE })
+      const response = await getRings(queryParams)
       setItems(response.items)
-      setTotal(response.pagination.total)
-      setTotalPages(response.pagination.total_pages)
       onTotalChange?.(response.pagination.total)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load rings')
       setItems([])
-      setTotal(0)
-      setTotalPages(0)
       onTotalChange?.(0)
     } finally {
       setLoading(false)
@@ -114,7 +95,7 @@ export default function RingQueue({ queryParams, onTotalChange }: RingQueueProps
         ),
       )
       toast(
-        `Ring ${ringId.slice(0, 12)}… marked ${status.replace('_', ' ')} (${result.updated_alert_ids.length} alert(s))`,
+        `Ring marked ${STATUS_LABELS[status].toLowerCase()}: ${result.updated_alert_ids.length} alerts updated`,
       )
     } catch (err) {
       toast(errorMessage(err, 'Failed to update ring'), 'error')
@@ -135,7 +116,7 @@ export default function RingQueue({ queryParams, onTotalChange }: RingQueueProps
   })
 
   if (loading) {
-    return <TableSkeleton rows={8} columns={7} />
+    return <TableSkeleton rows={8} columns={6} />
   }
 
   if (error) {
@@ -145,10 +126,10 @@ export default function RingQueue({ queryParams, onTotalChange }: RingQueueProps
   if (items.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
-        <p className="text-lg font-medium text-on-surface">No rings yet</p>
+        <p className="text-lg font-medium text-on-surface">No rings here</p>
         <p className="mt-2 max-w-sm text-sm text-on-surface-variant">
-          A ring appears when one account collects from several people and pays
-          several others, faster than chance explains.
+          A ring appears when one account collects from several people and quickly
+          pays several others. Try a wider filter above.
         </p>
       </div>
     )
@@ -156,21 +137,18 @@ export default function RingQueue({ queryParams, onTotalChange }: RingQueueProps
 
   return (
     <div>
-      <div className="flex justify-end px-4 pt-2">
-        <ShortcutHint open={helpOpen} onOpenChange={setHelpOpen} label="Ring queue" />
-      </div>
+      <ShortcutHint open={helpOpen} onOpenChange={setHelpOpen} />
       <div className="overflow-x-auto" ref={tableRef}>
         <table className="w-full min-w-[900px] text-left text-sm">
           <thead>
             <tr className="data-table-head">
-              <th className="px-6 py-4 font-medium">Hub</th>
-              <th className="px-6 py-4 font-medium">Members</th>
-              <th className="px-6 py-4 font-medium">Risk</th>
-              <th className="px-6 py-4 font-medium">Confidence</th>
-              <th className="px-6 py-4 font-medium">Detected</th>
-              <th className="px-6 py-4 font-medium">Status</th>
-              <th className="px-6 py-4 font-medium">Reviewed by</th>
-              <th className="sticky right-0 z-10 bg-surface shadow-[-10px_0_12px_-10px_rgba(0,0,0,0.7)] px-6 py-4 text-right font-medium">Ring actions</th>
+              <th className="px-6 py-3 font-medium">Suspected mule</th>
+              <th className="px-6 py-3 font-medium">Ring size</th>
+              <th className="px-6 py-3 font-medium">Risk</th>
+              <th className="px-6 py-3 font-medium">Detected</th>
+              <th className="px-6 py-3 font-medium">Status</th>
+              <th className="hidden px-6 py-3 font-medium min-[1400px]:table-cell">Reviewed by</th>
+              <th className="bg-surface md:sticky md:right-0 md:z-10 md:shadow-[-10px_0_12px_-10px_rgba(0,0,0,0.7)] px-6 py-3 text-right font-medium">Decision</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-primary/5">
@@ -203,7 +181,7 @@ export default function RingQueue({ queryParams, onTotalChange }: RingQueueProps
                       isExpanded ? 'bg-primary/5' : '',
                     ].join(' ')}
                   >
-                    <td className="px-6 py-4">
+                    <td className="px-6 py-3">
                       <div className="flex items-start gap-2">
                         <button
                           type="button"
@@ -223,7 +201,7 @@ export default function RingQueue({ queryParams, onTotalChange }: RingQueueProps
                         </button>
                         <div className="flex flex-col">
                         <span className="font-medium text-primary">
-                          {ring.hub_account_id ?? 'Unknown hub'}
+                          {ring.hub_account_id ?? 'Unknown'}
                         </span>
                         <span className="font-mono text-[10px] text-on-surface-variant">
                           {ring.ring_id}
@@ -231,34 +209,37 @@ export default function RingQueue({ queryParams, onTotalChange }: RingQueueProps
                         </div>
                       </div>
                     </td>
-                    <td className="px-6 py-4 text-on-surface-variant">
-                      {ring.member_count} · {ring.alert_count} alerts
+                    <td className="px-6 py-3 text-on-surface-variant">
+                      <span className="block whitespace-nowrap text-on-surface">
+                        {ring.member_count} accounts
+                      </span>
+                      <span className="block whitespace-nowrap text-xs">
+                        {ring.alert_count} alerts
+                      </span>
                     </td>
-                    <td className="px-6 py-4">
-                      <RiskScorePill
-                        score={ring.aggregate_risk_score}
-                        confidence={ring.confidence}
-                        compact
-                      />
+                    <td className="px-6 py-3">
+                      <div className="flex items-center gap-2">
+                        <ConfidenceBadge confidence={ring.confidence} />
+                        <span className="tabular-nums text-on-surface">
+                          {ring.aggregate_risk_score.toFixed(2)}
+                        </span>
+                      </div>
                     </td>
-                    <td className="px-6 py-4">
-                      <ConfidenceBadge confidence={ring.confidence} />
-                    </td>
-                    <td className="px-6 py-4 text-on-surface-variant">
+                    <td className="whitespace-nowrap px-6 py-3 text-on-surface-variant">
                       {formatRelativeTime(ring.first_detected_at)}
                     </td>
-                    <td className="px-6 py-4">
+                    <td className="px-6 py-3">
                       <StatusBadge status={ring.status} />
                     </td>
-                    <td className="px-6 py-4 text-xs text-on-surface-variant">
+                    <td className="hidden px-6 py-3 text-xs text-on-surface-variant min-[1400px]:table-cell">
                       {ring.reviewed_by_username ?? '—'}
                     </td>
                     <td
-                      className="sticky right-0 z-10 bg-surface shadow-[-10px_0_12px_-10px_rgba(0,0,0,0.7)] px-6 py-4"
+                      className="bg-surface md:sticky md:right-0 md:z-10 md:shadow-[-10px_0_12px_-10px_rgba(0,0,0,0.7)] px-6 py-3"
                       onClick={(e) => e.stopPropagation()}
                       onKeyDown={(e) => e.stopPropagation()}
                     >
-                      <div className="flex flex-wrap justify-end gap-1.5">
+                      <div className="flex flex-col items-stretch justify-end gap-1.5 lg:flex-row">
                         {canTransitionTo(ring.status, 'confirmed') && (
                           <button
                             type="button"
@@ -266,7 +247,7 @@ export default function RingQueue({ queryParams, onTotalChange }: RingQueueProps
                             onClick={() => handleBulk(ring.ring_id, 'confirmed')}
                             className={actionButtonClass('danger')}
                           >
-                            Confirm ring
+                            Confirm fraud
                           </button>
                         )}
                         {canTransitionTo(ring.status, 'false_positive') && (
@@ -276,7 +257,7 @@ export default function RingQueue({ queryParams, onTotalChange }: RingQueueProps
                             onClick={() => handleBulk(ring.ring_id, 'false_positive')}
                             className={actionButtonClass('neutral')}
                           >
-                            Ring false positive
+                            False alarm
                           </button>
                         )}
                       </div>
@@ -288,7 +269,7 @@ export default function RingQueue({ queryParams, onTotalChange }: RingQueueProps
                         className="border-b border-primary/5"
                         id={`ring-detail-${ring.ring_id}`}
                       >
-                        <td colSpan={8} className="p-0">
+                        <td colSpan={7} className="p-0">
                           <m.div
                             initial={{ height: 0 }}
                             animate={{ height: 'auto' }}
@@ -311,14 +292,6 @@ export default function RingQueue({ queryParams, onTotalChange }: RingQueueProps
           </tbody>
         </table>
       </div>
-      {totalPages > 1 && (
-        <div className="flex items-center justify-between border-t border-primary/10 bg-surface/20 px-6 py-4 text-xs text-on-surface-variant">
-          <span>
-            Showing {(page - 1) * PAGE_SIZE + 1} to{' '}
-            {Math.min(page * PAGE_SIZE, total)} of {total} rings
-          </span>
-        </div>
-      )}
     </div>
   )
 }
@@ -365,7 +338,7 @@ function RingExpanded({
       onMemberStatusChange()
       const fresh = await getRingDetail(ringId)
       setDetail(fresh)
-      toast(`${member.account_id} marked ${status.replace('_', ' ')}`)
+      toast(`${member.account_id} marked ${STATUS_LABELS[status].toLowerCase()}`)
     } catch (err) {
       toast(errorMessage(err, 'Failed to update member'), 'error')
     } finally {
@@ -390,54 +363,27 @@ function RingExpanded({
   const explanation = detail.explanation
 
   return (
-    <div className="space-y-4 border-t border-primary/10 bg-surface/40 px-4 py-4">
-      <div className="grid gap-3 text-xs text-on-surface-variant lg:grid-cols-2">
-        {explanation.hub_alert_id != null ? (
-          <AlertExplainability alertId={explanation.hub_alert_id} />
-        ) : (
-        <div>
-          <p className="mb-1 text-[10px] font-medium uppercase tracking-wide">
-            Merged explanation
-          </p>
-          <p className="text-on-surface">
-            {explanation.reason ?? 'No Layer 2 reason stored.'}
-          </p>
-          <p className="mt-2">
-            Hub concentration{' '}
-            {explanation.hub_concentration != null
-              ? `${(explanation.hub_concentration * 100).toFixed(0)}%`
-              : '—'}{' '}
-            · external flow{' '}
-            {explanation.external_edge_ratio != null
-              ? explanation.external_edge_ratio.toFixed(2)
-              : '—'}
-            {explanation.detection_window != null
-              ? ` · window ${explanation.detection_window}m`
-              : ''}
-          </p>
-          <p className="mt-1">
-            Core {explanation.core_account_ids.length} · peripheral{' '}
-            {explanation.peripheral_account_ids.length}
-          </p>
-        </div>
-        )}
-        <p className="text-[11px] text-on-surface-variant">
-          {detail.reviewed_by_username
-            ? `Last reviewed by ${detail.reviewed_by_username}. `
-            : ''}
-          Confirm or mark the whole ring above, or review individual members below.
+    <div className="space-y-4 border-t border-primary/10 bg-surface/40 px-6 py-5">
+      {explanation.hub_alert_id != null ? (
+        <AlertExplainability
+          alertId={explanation.hub_alert_id}
+          className="lg:grid lg:grid-cols-2 lg:gap-8 lg:space-y-0"
+        />
+      ) : (
+        <p className="max-w-prose text-xs text-on-surface">
+          {explanation.reason ?? 'No explanation was stored for this ring.'}
         </p>
-      </div>
+      )}
 
       <div className="overflow-x-auto rounded-lg border border-primary/10">
         <table className="w-full text-left text-xs">
           <thead>
-            <tr className="text-[10px] uppercase tracking-wide text-on-surface-variant">
-              <th className="px-3 py-2">Account</th>
-              <th className="px-3 py-2">Role</th>
-              <th className="px-3 py-2">Confidence</th>
-              <th className="px-3 py-2">Status</th>
-              <th className="px-3 py-2 text-right">Individual</th>
+            <tr className="text-on-surface-variant">
+              <th className="px-3 py-2 font-medium">Account</th>
+              <th className="px-3 py-2 font-medium">Role</th>
+              <th className="px-3 py-2 font-medium">Risk</th>
+              <th className="px-3 py-2 font-medium">Status</th>
+              <th className="px-3 py-2 text-right font-medium">Decision</th>
             </tr>
           </thead>
           <tbody>
@@ -454,12 +400,10 @@ function RingExpanded({
                     </Link>
                   </td>
                   <td className="px-3 py-2">
-                    <span className="rounded border border-primary/20 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-on-surface">
-                      {roleLabel(member.role)}
-                    </span>
+                    <span className="text-on-surface">{roleLabel(member.role)}</span>
                     {member.pattern_type &&
                       isPeripheralStructural(member.pattern_type) && (
-                        <PeripheralStructuralBadge compact className="ml-1" />
+                        <PeripheralStructuralBadge className="ml-2" />
                       )}
                   </td>
                   <td className="px-3 py-2">

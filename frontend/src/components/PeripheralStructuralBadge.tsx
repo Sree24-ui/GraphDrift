@@ -1,22 +1,10 @@
-interface PeripheralStructuralBadgeProps {
-  className?: string
-  compact?: boolean
-}
-
-export default function PeripheralStructuralBadge({
-  className = '',
-  compact = false,
-}: PeripheralStructuralBadgeProps) {
+export default function PeripheralStructuralBadge({ className = '' }: { className?: string }) {
   return (
     <span
-      className={[
-        'inline-flex items-center rounded-full border border-tertiary/40 bg-tertiary/10 font-semibold uppercase tracking-wide text-tertiary',
-        compact ? 'px-1.5 py-0.5 text-[9px]' : 'px-2 py-0.5 text-[10px]',
-        className,
-      ].join(' ')}
-      title="Flagged via 1-hop structural association with a fusion hub — thinner evidence than full Mahalanobis + ring scoring"
+      className={`inline-flex whitespace-nowrap rounded-full border border-tertiary/40 bg-tertiary/10 px-2 py-0.5 text-[11px] font-semibold text-tertiary ${className}`}
+      title="Flagged for dealing directly with a flagged account: weaker evidence than its own payments"
     >
-      {compact ? 'structural' : 'structural association'}
+      Linked only
     </span>
   )
 }

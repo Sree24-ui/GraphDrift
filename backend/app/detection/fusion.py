@@ -16,7 +16,6 @@ from datetime import datetime, timedelta
 from typing import Literal
 
 import numpy as np
-from scipy.stats import rankdata
 from sqlalchemy import and_, func, insert, inspect, or_, select, text
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
@@ -80,7 +79,9 @@ def _percentile_ranks(values: list[float]) -> list[float]:
     if len(values) == 1:
         return [1.0]
 
-    ranks = rankdata(values, method="average")
+    # scipy.stats.rankdata(values), minus half a second of importing scipy.stats.
+    _, inverse, counts = np.unique(values, return_inverse=True, return_counts=True)
+    ranks = (counts.cumsum() - (counts - 1) / 2)[inverse]
     return [float((rank - 1) / (len(values) - 1)) for rank in ranks]
 
 

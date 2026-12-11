@@ -34,6 +34,7 @@ import {
   isPeripheralStructural,
 } from '../utils/format'
 import MaterialIcon from '../components/MaterialIcon'
+import { GDI_MAX } from '../knobs'
 import PeripheralStructuralBadge from '../components/PeripheralStructuralBadge'
 
 const TX_PAGE_SIZE = 15
@@ -52,11 +53,12 @@ function ScoreTrendChart({ points }: { points: ScoreHistoryPoint[] }) {
     [points],
   )
 
+  const spanMs = chartData.length > 0 ? chartData[chartData.length - 1].time - chartData[0].time : 0
+
   if (chartData.length === 0) {
     return (
       <p className="py-8 text-center text-sm text-on-surface-variant">
-        No score history yet — scores are recorded each detection cycle after the
-        account appears in the graph.
+        No score yet. One is added each time payments are checked.
       </p>
     )
   }
@@ -65,7 +67,7 @@ function ScoreTrendChart({ points }: { points: ScoreHistoryPoint[] }) {
     <div className="h-56 w-full">
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={chartData} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-          <CartesianGrid stroke="#2a3a48" strokeDasharray="3 3" />
+          <CartesianGrid stroke="#2a3a48" strokeDasharray="3 3" vertical={false} />
           <XAxis
             dataKey="time"
             type="number"
@@ -74,6 +76,8 @@ function ScoreTrendChart({ points }: { points: ScoreHistoryPoint[] }) {
               new Date(value).toLocaleTimeString(undefined, {
                 hour: '2-digit',
                 minute: '2-digit',
+                // A few minutes of history would otherwise repeat one label.
+                second: spanMs < 600_000 ? '2-digit' : undefined,
               })
             }
             stroke="#a0b4c4"
@@ -81,7 +85,8 @@ function ScoreTrendChart({ points }: { points: ScoreHistoryPoint[] }) {
             tickLine={false}
           />
           <YAxis
-            domain={[0, 5]}
+            domain={[0, GDI_MAX]}
+            tickCount={GDI_MAX + 1}
             stroke="#a0b4c4"
             fontSize={10}
             tickLine={false}
@@ -128,6 +133,7 @@ function AlertHistoryItem({ alert, expanded, onToggle }: AlertHistoryItemProps) 
       <button
         type="button"
         onClick={onToggle}
+        aria-expanded={expanded}
         className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-primary/5"
       >
         <div className="min-w-0 flex-1">
@@ -138,11 +144,11 @@ function AlertHistoryItem({ alert, expanded, onToggle }: AlertHistoryItemProps) 
             <StatusBadge status={alert.status} />
             <ConfidenceBadge confidence={alert.confidence} />
             {isPeripheralStructural(alert.pattern_type) && (
-              <PeripheralStructuralBadge compact />
+              <PeripheralStructuralBadge />
             )}
             {alert.is_escalated && (
-              <span className="rounded border border-tertiary/40 bg-tertiary/10 px-1 py-0.5 text-[9px] font-medium uppercase tracking-wide text-tertiary">
-                ↑ escalated
+              <span className="rounded-full border border-tertiary/40 bg-tertiary/10 px-2 py-0.5 text-[11px] font-semibold text-tertiary">
+                Risk rose
               </span>
             )}
           </div>
@@ -151,11 +157,14 @@ function AlertHistoryItem({ alert, expanded, onToggle }: AlertHistoryItemProps) 
             {alert.risk_score.toFixed(2)} · {formatRelativeTime(alert.detected_at)}
           </p>
         </div>
-        <span className="text-xs text-on-surface-variant">{expanded ? '▲' : '▼'}</span>
+        <MaterialIcon
+          name={expanded ? 'expand_less' : 'expand_more'}
+          className="text-on-surface-variant"
+        />
       </button>
       {expanded && (
-        <div className="border-t border-primary/10 px-4 py-3">
-          <AlertExplainability alertId={alert.id} />
+        <div className="border-t border-primary/10 px-4 py-4">
+          <AlertExplainability alertId={alert.id} className="md:grid md:grid-cols-2 md:gap-8 md:space-y-0" />
         </div>
       )}
     </div>
@@ -175,7 +184,8 @@ export default function AccountDetail() {
   const [txPage, setTxPage] = useState(1)
   const [txSortKey, setTxSortKey] = useState<TxSortKey>('timestamp')
   const [txSortDir, setTxSortDir] = useState<TxSortDir>('desc')
-  const [expandedAlertId, setExpandedAlertId] = useState<number | null>(null)
+  // undefined: nobody has chosen yet, so the worst open alert starts open.
+  const [chosenAlertId, setChosenAlertId] = useState<number | null | undefined>(undefined)
 
   const fetchAccountPage = useCallback(async () => {
     if (!accountId) {
@@ -272,138 +282,69 @@ export default function AccountDetail() {
   }
 
   const { pagination } = account
-  const hasActiveScore =
-    account.fused_score != null && account.confidence != null
   const openAlertPeers = new Set(account.connected_accounts_with_open_alerts)
-  const openAlertCount = alerts.filter(
-    (a) => a.status === 'new' || a.status === 'reviewing',
-  ).length
+  // Risk comes from the open alerts: account.confidence ranks every active
+  // account, so it calls ordinary ones "medium" too.
+  const openAlerts = alerts.filter((a) => a.status === 'new' || a.status === 'reviewing')
+  const worstAlert = openAlerts.reduce<Alert | null>(
+    (worst, a) => (worst && worst.risk_score >= a.risk_score ? worst : a),
+    null,
+  )
+  const openAlertId = chosenAlertId === undefined ? worstAlert?.id : chosenAlertId
 
   return (
-    <div className="flex h-full flex-col gap-6 overflow-y-auto">
-      <header className="glass-panel sticky top-0 z-20 flex flex-wrap items-center justify-between gap-4 rounded-xl px-4 py-4 shadow-sm md:px-6">
-        <div className="flex min-w-0 flex-1 items-center gap-4">
+    <div className="flex flex-col gap-5">
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0">
           <Link
             to="/alerts"
-            className="group flex items-center gap-2 text-on-surface-variant transition-colors hover:text-primary"
+            className="mb-1 inline-flex items-center gap-1 text-sm text-on-surface-variant transition-colors hover:text-primary"
           >
-            <MaterialIcon
-              name="arrow_back"
-              size={18}
-              className="transition-transform group-hover:-translate-x-1"
-            />
-            <span className="text-sm font-medium tracking-wide">
-              Back to Alert Queue
-            </span>
+            <MaterialIcon name="arrow_back" size={16} />
+            Alert Queue
           </Link>
-          <div className="hidden h-6 w-px bg-primary/20 sm:block" />
-          <div className="min-w-0">
-            <h1 className="truncate font-headline text-lg font-bold tracking-tight text-primary">
-              {account.account_id}
-            </h1>
-            <p className="text-xs text-on-surface-variant">
-              Created {formatDateTime(account.created_at)}
-            </p>
-          </div>
+          <h1 className="page-title truncate">{account.account_id}</h1>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
-          {hasActiveScore && (
-            <span className="flex items-center gap-1 rounded-full border border-error/20 bg-error/10 px-3 py-1 text-xs font-semibold text-error shadow-[0_0_15px_rgba(255,107,107,0.1)]">
-              <MaterialIcon name="warning" size={14} />
-              {account.confidence === 'high' ? 'High' : account.confidence} Risk
-            </span>
-          )}
-          <Link
-            to={`/?focus=${encodeURIComponent(account.account_id)}`}
-            className="rounded-lg border border-primary/20 bg-primary/10 px-4 py-2 text-sm font-medium text-primary transition-colors hover:bg-primary/20 hover:shadow-primary-glow"
-          >
-            Open in Live Monitor
-          </Link>
-        </div>
+        <Link
+          to={`/?focus=${encodeURIComponent(account.account_id)}`}
+          className="rounded-lg border border-primary/20 bg-primary/10 px-4 py-2 text-sm font-medium text-primary transition-colors hover:bg-primary/20"
+        >
+          Show on the live graph
+        </Link>
       </header>
 
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
-        <div className="flex flex-col gap-6 lg:col-span-8">
-      <section className="glass-panel-elevated rounded-xl p-6">
-        <div className="mb-4 flex items-start justify-between gap-4">
-          <div>
-            <h2 className="font-headline text-lg font-semibold text-primary">
-              Risk Trend Analysis
-            </h2>
-            <p className="text-sm text-on-surface-variant">
-              Detection-cycle risk scoring (0–5 scale)
-            </p>
-          </div>
-          {hasActiveScore && (
-            <div className="text-right">
-              <p className="text-xs text-on-surface-variant">Current score</p>
-              <p className="text-xl font-semibold tabular-nums text-on-surface">
-                {account.fused_score!.toFixed(2)}
-              </p>
-            </div>
-          )}
-        </div>
-        {/* No threshold line: alerts come from a population-relative top-k cut
-            per detection cycle, so there is no fixed score an account crosses. */}
-        <ScoreTrendChart points={scoreHistory} />
-      </section>
-
-      <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-        <section className="glass-panel rounded-xl p-6">
-          <h3 className="mb-4 flex items-center gap-2 font-headline font-semibold text-on-surface">
-            <MaterialIcon name="account_circle" className="text-tertiary" size={20} />
-            Account Profile
-          </h3>
-          <ul className="space-y-3 text-sm">
-            <li>
-              <p className="text-xs uppercase tracking-wider text-on-surface-variant">
-                Last active
-              </p>
-              <p className="font-medium text-on-surface">
-                {formatRelativeTime(account.last_active_at)}
-              </p>
-            </li>
-            <li>
-              <p className="text-xs uppercase tracking-wider text-on-surface-variant">
-                Open alerts
-              </p>
-              <p className="font-medium text-on-surface">{openAlertCount}</p>
-            </li>
-          </ul>
-        </section>
-        <section className="glass-panel rounded-xl p-6">
-          <h3 className="mb-4 flex items-center gap-2 font-headline font-semibold text-on-surface">
-            <MaterialIcon name="policy" className="text-tertiary" size={20} />
-            Risk Status
-          </h3>
-          <div className="space-y-2">
-            {hasActiveScore ? (
-              <div className="flex items-center justify-between rounded border border-error/20 bg-error/5 p-2">
-                <span className="text-sm text-on-surface-variant">Flagged</span>
-                <ConfidenceBadge confidence={account.confidence!} />
-              </div>
-            ) : (
-              <div className="flex items-center justify-between rounded border border-primary/10 bg-surface-container/50 p-2">
-                <span className="text-sm text-on-surface-variant">Current window</span>
-                <span className="text-xs font-semibold text-on-surface-variant">
-                  {openAlertCount > 0 ? 'Not active now — open alert on record' : 'Not scored'}
-                </span>
-              </div>
-            )}
-          </div>
-        </section>
-      </div>
-
-      <section className="space-y-3">
+      <dl className="glass-panel grid grid-cols-2 gap-4 rounded-xl px-5 py-4 text-lg font-semibold text-on-surface md:grid-cols-4">
         <div>
-          <h2 className="text-sm font-medium text-on-surface">Alert history</h2>
-          <p className="text-xs text-on-surface-variant">
-            All cases tied to this account, most recent first.
-          </p>
+          <dt className="mb-1 text-xs font-normal text-on-surface-variant">Risk</dt>
+          <dd>
+            {worstAlert ? (
+              <ConfidenceBadge confidence={worstAlert.confidence} className="!text-sm" />
+            ) : (
+              'No open alert'
+            )}
+          </dd>
         </div>
+        <div>
+          <dt className="mb-1 text-xs font-normal text-on-surface-variant">Open alerts</dt>
+          <dd className="tabular-nums">{openAlerts.length}</dd>
+        </div>
+        <div>
+          <dt className="mb-1 text-xs font-normal text-on-surface-variant">Payments</dt>
+          <dd className="tabular-nums">{pagination.total.toLocaleString()}</dd>
+        </div>
+        <div>
+          <dt className="mb-1 text-xs font-normal text-on-surface-variant">Last payment</dt>
+          <dd>{formatRelativeTime(account.last_active_at)}</dd>
+        </div>
+      </dl>
+
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
+        <div className="flex min-w-0 flex-col gap-5 lg:col-span-8">
+      <section className="space-y-3">
+        <h2 className="text-base font-semibold text-on-surface">Alerts on this account</h2>
         {alerts.length === 0 ? (
           <p className="glass-panel rounded-xl px-4 py-6 text-center text-sm text-on-surface-variant">
-            No alerts on record for this account.
+            This account has never been flagged.
           </p>
         ) : (
           <div className="space-y-2">
@@ -411,11 +352,9 @@ export default function AccountDetail() {
               <AlertHistoryItem
                 key={alert.id}
                 alert={alert}
-                expanded={expandedAlertId === alert.id}
+                expanded={openAlertId === alert.id}
                 onToggle={() =>
-                  setExpandedAlertId((id) =>
-                    id === alert.id ? null : alert.id,
-                  )
+                  setChosenAlertId(openAlertId === alert.id ? null : alert.id)
                 }
               />
             ))}
@@ -423,28 +362,31 @@ export default function AccountDetail() {
         )}
       </section>
 
+      <section className="glass-panel rounded-xl p-5">
+        <h2 className="text-base font-semibold text-on-surface">How unusual this account looks</h2>
+        <p className="mb-3 text-xs text-on-surface-variant">
+          Compared with every other active account, from 0 to {GDI_MAX}
+        </p>
+        {/* No threshold line: there is no fixed score at which an account is flagged. */}
+        <ScoreTrendChart points={scoreHistory} />
+      </section>
+
       <section className="glass-panel rounded-xl">
         <div className="border-b border-primary/10 px-4 py-3">
-          <h2 className="text-sm font-medium text-on-surface">
-            Transaction history
-          </h2>
-          <p className="text-xs text-on-surface-variant">
-            {pagination.total.toLocaleString()} total transaction
-            {pagination.total === 1 ? '' : 's'}
-          </p>
+          <h2 className="text-base font-semibold text-on-surface">Payments</h2>
         </div>
 
         {sortedTransactions.length === 0 ? (
           <p className="px-4 py-8 text-center text-sm text-on-surface-variant">
-            No transactions recorded for this account yet.
+            No payments yet.
           </p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[640px] text-left text-sm">
               <thead>
-                <tr className="border-b border-primary/10 text-[10px] uppercase tracking-wide text-on-surface-variant">
+                <tr className="data-table-head">
                   <th className="px-4 py-2 font-medium">Direction</th>
-                  <th className="px-4 py-2 font-medium">Counterparty</th>
+                  <th className="px-4 py-2 font-medium">Other account</th>
                   <th className="px-4 py-2 font-medium">
                     <button
                       type="button"
@@ -469,7 +411,7 @@ export default function AccountDetail() {
                 {sortedTransactions.map((tx) => (
                   <tr
                     key={tx.id}
-                    className="border-b border-primary/10/60 text-on-surface"
+                    className="border-b border-primary/5 text-on-surface"
                   >
                     <td className="px-4 py-2 capitalize text-on-surface-variant">
                       {tx.direction}
@@ -525,65 +467,35 @@ export default function AccountDetail() {
       </section>
         </div>
 
-        <aside aria-label="Connected entities" className="lg:col-span-4">
-          <section className="glass-panel-elevated flex h-full flex-col rounded-xl">
-            <div className="border-b border-primary/10 p-6">
-              <h2 className="flex items-center gap-2 font-headline font-semibold text-primary">
-                <MaterialIcon name="hub" className="text-tertiary" size={20} />
-                Connected Entities
-              </h2>
-              <p className="mt-1 text-xs text-on-surface-variant">
-                Counterparties in the recent activity window
+        <aside aria-label="Connected accounts" className="lg:col-span-4">
+          <section className="glass-panel rounded-xl">
+            <div className="border-b border-primary/10 px-4 py-3">
+              <h2 className="text-base font-semibold text-on-surface">Connected accounts</h2>
+              <p className="text-xs text-on-surface-variant">Paid or were paid recently</p>
+            </div>
+            {account.connected_accounts.length === 0 ? (
+              <p className="px-4 py-4 text-sm text-on-surface-variant">
+                No payments in the last few minutes.
               </p>
-            </div>
-            <div className="flex-1 space-y-3 overflow-y-auto p-4">
-              {account.connected_accounts.length === 0 ? (
-                <p className="text-sm text-on-surface-variant">
-                  No connected accounts in the current window.
-                </p>
-              ) : (
-                account.connected_accounts.map((peerId) => {
-                  const hasActiveAlert = openAlertPeers.has(peerId)
-                  return (
+            ) : (
+              <ul className="max-h-[36rem] divide-y divide-primary/5 overflow-y-auto">
+                {account.connected_accounts.map((peerId) => (
+                  <li key={peerId}>
                     <Link
-                      key={peerId}
                       to={`/accounts/${encodeURIComponent(peerId)}`}
-                      className="block rounded-lg border border-white/5 bg-surface-container/40 p-3 transition-colors hover:border-primary/30"
+                      className="flex items-center justify-between gap-2 px-4 py-2.5 text-sm text-on-surface transition-colors hover:bg-primary/5 hover:text-primary"
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex min-w-0 items-center gap-2">
-                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-primary/20 bg-primary/10 text-primary">
-                            <MaterialIcon name="account_circle" size={16} />
-                          </div>
-                          <div className="min-w-0">
-                            <p className="truncate text-sm font-medium text-on-surface hover:text-primary">
-                              {peerId}
-                            </p>
-                            <p className="text-[10px] text-on-surface-variant">
-                              1st degree · UPI account
-                            </p>
-                          </div>
-                        </div>
-                        {hasActiveAlert && (
-                          <span className="shrink-0 rounded bg-error/10 px-1.5 py-0.5 text-[10px] font-bold text-error">
-                            Alert
-                          </span>
-                        )}
-                      </div>
+                      <span className="truncate">{peerId}</span>
+                      {openAlertPeers.has(peerId) && (
+                        <span className="shrink-0 rounded-full border border-error/30 bg-error/10 px-2 py-0.5 text-[11px] font-semibold text-error">
+                          Flagged
+                        </span>
+                      )}
                     </Link>
-                  )
-                })
-              )}
-            </div>
-            <div className="border-t border-primary/10 bg-surface/40 p-4">
-              <Link
-                to={`/?focus=${encodeURIComponent(account.account_id)}`}
-                className="flex w-full items-center justify-center gap-2 rounded-lg border border-primary/20 bg-primary/10 py-2 text-sm font-medium text-primary transition-colors hover:bg-primary/20"
-              >
-                <MaterialIcon name="bubble_chart" size={18} />
-                Expand Graph View
-              </Link>
-            </div>
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
         </aside>
       </div>

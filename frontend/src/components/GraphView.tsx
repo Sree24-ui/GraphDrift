@@ -6,11 +6,14 @@ import ForceGraph2D, {
 
 import { getAlerts, getGraphCurrent } from '../api/client'
 import type {
+  Alert,
   ConfidenceLevel,
+  GetAlertsParams,
   GraphSnapshot,
   LiveAlertMessage,
   LiveTransactionMessage,
 } from '../api/types'
+import { formatCurrency } from '../utils/format'
 import { isReplayFlagged } from '../utils/replayFlagged'
 
 const RESYNC_INTERVAL_MS = 60_000
@@ -19,6 +22,32 @@ const TERTIARY = '#c8a0f0'
 const ERROR = '#ff6b6b'
 const PULSE_DURATION_MS = 900
 const NODE_FADE_IN_MS = 600
+const FIT_PADDING_PX = 44
+const FIT_MAX_ZOOM = 3
+const GRAVITY = 0.08
+const ALERTS_PER_PAGE = 100
+
+const LEGEND = [
+  { label: 'High risk', color: ERROR },
+  { label: 'Medium or low risk', color: TERTIARY },
+  { label: 'Not flagged', color: PRIMARY },
+]
+
+/** Pulls every node to the middle: separate rings have no link between them, so
+    without this their mutual repulsion drifts them out of view. */
+function gravity() {
+  let nodes: GraphNodeObject[] = []
+  const force = (alpha: number) => {
+    for (const node of nodes as (GraphNodeObject & { vx: number; vy: number })[]) {
+      node.vx -= (node.x ?? 0) * GRAVITY * alpha
+      node.vy -= (node.y ?? 0) * GRAVITY * alpha
+    }
+  }
+  force.initialize = (all: GraphNodeObject[]) => {
+    nodes = all
+  }
+  return force
+}
 
 export interface GraphNodeObject {
   id: string
@@ -121,6 +150,19 @@ function snapshotToGraphData(snapshot: GraphSnapshot): {
   }))
 
   return { nodes, links }
+}
+
+/** Every open alert, newest first. */
+// ponytail: one request per 100 open alerts; needs its own endpoint past a few thousand.
+async function getOpenAlerts(): Promise<Alert[]> {
+  const params: GetAlertsParams = { statuses: ['new', 'reviewing'], page_size: ALERTS_PER_PAGE }
+  const first = await getAlerts(params)
+  const rest = await Promise.all(
+    Array.from({ length: Math.max(0, first.pagination.total_pages - 1) }, (_, i) =>
+      getAlerts({ ...params, page: i + 2 }),
+    ),
+  )
+  return [first, ...rest].flatMap((page) => page.items)
 }
 
 function nodeRadius(node: GraphNodeObject): number {
@@ -238,48 +280,42 @@ export default function GraphView({
     for (const alert of alerts) {
       ids.add(alert.data.account_id)
     }
-    for (const node of liveGraphData.nodes) {
-      if (node.alertConfidence !== undefined) {
-        ids.add(node.id)
-      }
-    }
     return ids
-  }, [alerts, isReplay, liveGraphData.nodes, restFlaggedIds, staticSnapshot])
+  }, [alerts, isReplay, restFlaggedIds, staticSnapshot])
 
-  const displayGraphData = useMemo(() => {
+  const network = useMemo(() => {
     if (!showFlaggedOnly) {
       return graphData
     }
     return computeFlaggedNetwork(graphData.nodes, graphData.links, flaggedIds)
   }, [graphData, flaggedIds, showFlaggedOnly])
+  // A new object restarts the layout, so hand the graph the same one until the
+  // accounts or links on show really change (a payment elsewhere must not).
+  const networkKey = `${network.nodes.map((node) => node.id).join()}|${network.links.length}`
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const displayGraphData = useMemo(() => network, [networkKey, staticSnapshot])
 
   const totalNodeCount = graphData.nodes.length
   const visibleNodeCount = displayGraphData.nodes.length
 
   const refreshActiveAlerts = useCallback(async () => {
     try {
-      const [openAlerts, reviewingAlerts] = await Promise.all([
-        getAlerts({ status: 'new', page_size: 100 }),
-        getAlerts({ status: 'reviewing', page_size: 100 }),
-      ])
-
-      const ids = new Set<string>()
-      for (const item of [...openAlerts.items, ...reviewingAlerts.items]) {
-        ids.add(item.account.account_id)
+      const open = await getOpenAlerts()
+      const confidences = new Map<string, ConfidenceLevel>()
+      // Oldest first, so an account's newest alert wins.
+      for (const item of [...open].reverse()) {
+        confidences.set(item.account.account_id, item.confidence)
       }
-      setRestFlaggedIds(ids)
+      setRestFlaggedIds(
+        new Set(open.slice(0, ALERTS_PER_PAGE).map((item) => item.account.account_id)),
+      )
 
       let changed = false
-      for (const accountId of ids) {
-        const node = nodesMapRef.current.get(accountId)
-        if (node) {
-          const alertItem =
-            openAlerts.items.find((a) => a.account.account_id === accountId) ??
-            reviewingAlerts.items.find((a) => a.account.account_id === accountId)
-          if (alertItem && node.alertConfidence !== alertItem.confidence) {
-            node.alertConfidence = alertItem.confidence
-            changed = true
-          }
+      for (const node of nodesMapRef.current.values()) {
+        const next = confidences.get(node.id)
+        if (node.alertConfidence !== next) {
+          node.alertConfidence = next
+          changed = true
         }
       }
       if (changed) {
@@ -297,8 +333,8 @@ export default function GraphView({
     const observer = new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect
       setDimensions({
-        width: Math.max(width, 320),
-        height: Math.max(height, 400),
+        width,
+        height,
       })
     })
     observer.observe(el)
@@ -381,16 +417,13 @@ export default function GraphView({
   useEffect(() => {
     if (isReplay) return
 
-    const latestByAccount = new Map<string, ConfidenceLevel>()
-    for (const alert of alerts) {
-      latestByAccount.set(alert.data.account_id, alert.data.confidence)
-    }
-
+    // Only ever adds: an account missing from this rolling buffer may still have
+    // an open alert, so clearing is left to refreshActiveAlerts.
     let changed = false
-    for (const node of nodesMapRef.current.values()) {
-      const next = latestByAccount.get(node.id)
-      if (node.alertConfidence !== next) {
-        node.alertConfidence = next
+    for (const alert of alerts) {
+      const node = nodesMapRef.current.get(alert.data.account_id)
+      if (node && node.alertConfidence !== alert.data.confidence) {
+        node.alertConfidence = alert.data.confidence
         changed = true
       }
     }
@@ -401,16 +434,17 @@ export default function GraphView({
   }, [alerts, bumpGraph, isReplay])
 
   useEffect(() => {
+    if (reducedMotion) return
     const now = Date.now()
     for (const nodeId of pulsingNodeIds) {
       if (!pulseStartedAtRef.current.has(nodeId)) {
         pulseStartedAtRef.current.set(nodeId, now)
       }
     }
-  }, [pulsingNodeIds])
+  }, [pulsingNodeIds, reducedMotion])
 
   useEffect(() => {
-    if (pulsingNodeIds.size === 0) return
+    if (pulsingNodeIds.size === 0 || reducedMotion) return
 
     let frame = 0
     let raf = 0
@@ -429,7 +463,7 @@ export default function GraphView({
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [pulsingNodeIds, pulseFrame])
+  }, [pulsingNodeIds, pulseFrame, reducedMotion])
 
   useEffect(() => {
     if (!focusNodeId || isReplay) {
@@ -445,8 +479,9 @@ export default function GraphView({
         node?.y != null &&
         graphRef.current
       ) {
-        graphRef.current.centerAt(node.x, node.y, 800)
-        graphRef.current.zoom(2.4, 800)
+        const duration = reducedMotion ? 0 : 800
+        graphRef.current.centerAt(node.x, node.y, duration)
+        graphRef.current.zoom(2.4, duration)
       }
     }
 
@@ -456,7 +491,23 @@ export default function GraphView({
       window.clearTimeout(timer)
       window.clearTimeout(retry)
     }
-  }, [focusNodeId, displayGraphData, graphVersion, isReplay])
+  }, [focusNodeId, displayGraphData, graphVersion, isReplay, reducedMotion])
+
+  // Keep everything in view until the person moves the graph themselves.
+  const autoFitRef = useRef(true)
+  const stopAutoFit = () => {
+    autoFitRef.current = false
+  }
+  const fit = () => {
+    const graph = graphRef.current
+    if (!graph || !autoFitRef.current || focusNodeId) return
+    graph.zoomToFit(0, FIT_PADDING_PX)
+    if (graph.zoom() > FIT_MAX_ZOOM) graph.zoom(FIT_MAX_ZOOM)
+  }
+
+  useEffect(() => {
+    graphRef.current?.d3Force('gravity', gravity())
+  }, [])
 
   const drawNode = useCallback(
     (node: GraphNodeObject, ctx: CanvasRenderingContext2D, globalScale: number) => {
@@ -483,7 +534,7 @@ export default function GraphView({
       if (isFocused) {
         ctx.beginPath()
         ctx.arc(x, y, radius + 6, 0, 2 * Math.PI)
-        ctx.strokeStyle = 'rgba(74, 143, 143, 0.9)'
+        ctx.strokeStyle = '#ffffff'
         ctx.lineWidth = 3 / globalScale
         ctx.stroke()
       }
@@ -495,7 +546,7 @@ export default function GraphView({
           const pulseRadius = radius + 4 + t * 14
           ctx.beginPath()
           ctx.arc(x, y, pulseRadius, 0, 2 * Math.PI)
-          ctx.strokeStyle = `rgba(212, 165, 116, ${0.85 * (1 - t)})`
+          ctx.strokeStyle = `rgba(200, 160, 240, ${0.85 * (1 - t)})`
           ctx.lineWidth = (2.5 + (1 - t) * 2) / globalScale
           ctx.stroke()
         }
@@ -504,18 +555,8 @@ export default function GraphView({
       ctx.beginPath()
       ctx.arc(x, y, radius, 0, 2 * Math.PI)
 
-      if (alertConf === 'high') {
-        ctx.fillStyle = ERROR
-        ctx.fill()
-      } else {
-        ctx.fillStyle = PRIMARY
-        ctx.fill()
-        if (alertConf === 'medium' || alertConf === 'low') {
-          ctx.strokeStyle = TERTIARY
-          ctx.lineWidth = 1.5 / globalScale
-          ctx.stroke()
-        }
-      }
+      ctx.fillStyle = alertConf === 'high' ? ERROR : alertConf ? TERTIARY : PRIMARY
+      ctx.fill()
 
       ctx.globalAlpha = previousAlpha
     },
@@ -525,31 +566,43 @@ export default function GraphView({
   return (
     <div
       ref={containerRef}
-      className="relative h-full min-h-[360px] w-full overflow-hidden bg-[radial-gradient(circle_at_center,rgba(125,211,252,0.05)_0%,transparent_70%)]"
+      className="relative h-full min-h-[360px] w-full overflow-hidden bg-[radial-gradient(circle_at_center,rgba(125,211,252,0.05)_0%,transparent_70%)] xl:min-h-0"
     >
-      <div className="absolute left-3 top-3 z-10 flex flex-wrap items-center gap-3 rounded-lg glass-panel px-3 py-2">
+      <div className="glass-panel absolute left-3 top-3 z-10 flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-x-4 gap-y-1 rounded-lg px-3 py-2">
         <label className="flex cursor-pointer items-center gap-2 text-xs text-on-surface">
           <input
             type="checkbox"
             checked={showFlaggedOnly}
-            onChange={(e) => setShowFlaggedOnly(e.target.checked)}
+            onChange={(e) => {
+              autoFitRef.current = true
+              setShowFlaggedOnly(e.target.checked)
+            }}
             className="accent-primary"
           />
-          Show flagged network only
+          Latest flagged accounts only
         </label>
-        <span className="text-[11px] tabular-nums text-on-surface-variant">
-          Showing {visibleNodeCount.toLocaleString()} of{' '}
-          {totalNodeCount.toLocaleString()} nodes
+        <span className="text-xs tabular-nums text-on-surface-variant">
+          {visibleNodeCount.toLocaleString()} of {totalNodeCount.toLocaleString()} accounts
         </span>
-        {isReplay && (
-          <span className="rounded border border-tertiary/40 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-tertiary">
-            Replay
-          </span>
-        )}
       </div>
 
+      <ul className="pointer-events-none absolute bottom-3 left-3 z-10 flex flex-wrap gap-x-4 gap-y-1 text-xs text-on-surface-variant">
+        {LEGEND.map(({ label, color }) => (
+          <li key={label} className="flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full" style={{ backgroundColor: color }} />
+            {label}
+          </li>
+        ))}
+      </ul>
+
+      {showFlaggedOnly && totalNodeCount > 0 && visibleNodeCount === 0 && (
+        <p className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center text-sm text-on-surface-variant">
+          Nothing is flagged right now.
+        </p>
+      )}
+
       {isReplay && replayLoading && (
-        <div className="absolute inset-0 z-10 flex items-center justify-center bg-surface/50">
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-surface/50">
           <div className="h-7 w-7 animate-spin rounded-full border-2 border-primary/20 border-t-primary" />
         </div>
       )}
@@ -558,29 +611,35 @@ export default function GraphView({
           what it shows. The controls above stay outside this role="img". */}
       <div
         role="img"
-        aria-label={`Transaction network graph: ${visibleNodeCount} of ${totalNodeCount} accounts shown${showFlaggedOnly ? ', flagged network only' : ''}. Node size and colour follow the fused risk score; the Alert Queue table carries the same data as text.`}
+        aria-label={`Transaction network graph: ${visibleNodeCount} of ${totalNodeCount} accounts shown${showFlaggedOnly ? ', flagged accounts only' : ''}. Colour shows risk; the Alert Queue table carries the same data as text.`}
+        onWheelCapture={stopAutoFit}
+        onPointerDownCapture={stopAutoFit}
       >
       <ForceGraph2D
         ref={graphRef}
         width={dimensions.width}
         height={dimensions.height}
         graphData={displayGraphData}
-        backgroundColor="#1a1f24"
+        backgroundColor="rgba(0,0,0,0)"
         nodeRelSize={1}
         nodeLabel={(node) =>
-          `${node.id}\nscore: ${node.fused_score?.toFixed(2) ?? 'n/a'}`
+          `${node.id}${node.fused_score != null ? ` · risk ${node.fused_score.toFixed(2)}` : ''}`
         }
         nodeCanvasObject={drawNode}
         nodeCanvasObjectMode={() => 'replace'}
         onNodeClick={(node) => onNodeClick(node.id)}
         linkDirectionalArrowLength={3.5}
         linkDirectionalArrowRelPos={1}
-        linkColor={() => 'rgba(95, 168, 168, 0.28)'}
+        linkColor={() => 'rgba(125, 211, 252, 0.35)'}
         linkWidth={(link) => Math.max(0.5, Math.log2((link.weight ?? 1) + 1))}
         linkLabel={(link) =>
-          `₹${link.total_amount?.toLocaleString('en-IN') ?? 0} (${link.weight} tx)`
+          `${formatCurrency(link.total_amount ?? 0)} in ${link.weight} payment${link.weight === 1 ? '' : 's'}`
         }
-        cooldownTicks={isReplay ? 40 : 80}
+        // Reduced motion: work the layout out before drawing instead of showing it move.
+        warmupTicks={reducedMotion ? 40 : 0}
+        cooldownTicks={reducedMotion ? 0 : isReplay ? 40 : 80}
+        onEngineTick={fit}
+        onEngineStop={fit}
         d3AlphaDecay={0.02}
         d3VelocityDecay={0.3}
       />

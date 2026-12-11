@@ -1,160 +1,120 @@
-import { m, useReducedMotion } from 'motion/react'
-
-import { useMotionTransition } from '../hooks/useMotionTransition'
+import { m } from 'motion/react'
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 
+import { getAlerts } from '../api/client'
 import type { LiveAlertMessage } from '../api/types'
-import { DETECTION_CYCLE_INTERVAL_SECONDS, GDI_MAX } from '../knobs'
-import { formatPatternType, formatRelativeTime, isPeripheralStructural } from '../utils/format'
+import { useMotionTransition } from '../hooks/useMotionTransition'
+import { DETECTION_CYCLE_INTERVAL_SECONDS } from '../knobs'
+import { formatPatternType, formatRelativeTime } from '../utils/format'
 import AlertExplainability from './AlertExplainability'
 import ConfidenceBadge from './ConfidenceBadge'
 import MaterialIcon from './MaterialIcon'
-import PeripheralStructuralBadge from './PeripheralStructuralBadge'
 
-import RiskScorePill from './RiskScorePill'
+const RECENT_ALERTS = 25
 
 interface AlertFeedPanelProps {
   alerts: LiveAlertMessage[]
 }
 
-// Shares of the GDI display scale, so these track gdi_max. Deliberately wider
-// than RiskScorePill's bands: this only tints a feed row's left border.
-const FEED_HIGH_SCORE = GDI_MAX * 0.8
-const FEED_MEDIUM_SCORE = GDI_MAX * 0.5
-
-function riskBorderClass(score: number): string {
-  if (score >= FEED_HIGH_SCORE) return 'border-l-error'
-  if (score >= FEED_MEDIUM_SCORE) return 'border-l-tertiary'
-  return 'border-l-primary'
-}
-
 export default function AlertFeedPanel({ alerts }: AlertFeedPanelProps) {
-  const [selectedAlertId, setSelectedAlertId] = useState<number | null>(null)
-  const reducedMotion = useReducedMotion()
+  // Open alerts raised before this page was opened; null until they load.
+  const [recent, setRecent] = useState<LiveAlertMessage[] | null>(null)
+  // undefined: nobody has chosen yet, so the newest alert stays open.
+  const [chosenId, setChosenId] = useState<number | null | undefined>(undefined)
   const transition = useMotionTransition(0.25)
 
-  const sortedAlerts = useMemo(
-    () =>
-      [...alerts].sort(
-        (a, b) =>
-          new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(),
-      ),
-    [alerts],
-  )
-
   useEffect(() => {
-    if (sortedAlerts.length > 0 && selectedAlertId === null) {
-      setSelectedAlertId(sortedAlerts[0].data.id)
+    let cancelled = false
+    getAlerts({ statuses: ['new', 'reviewing'], page_size: RECENT_ALERTS })
+      .then(({ items }) => {
+        if (cancelled) return
+        setRecent(
+          items.map(({ account, ...alert }) => ({
+            type: 'alert',
+            timestamp: alert.detected_at,
+            data: { ...alert, account_id: account.account_id, action: 'CREATE' },
+          })),
+        )
+      })
+      // Non-fatal: new alerts still arrive over the live feed.
+      .catch(() => !cancelled && setRecent([]))
+    return () => {
+      cancelled = true
     }
-  }, [sortedAlerts, selectedAlertId])
+  }, [])
+
+  const feed = useMemo(() => {
+    // One card per alert; a live message replaces the copy loaded at the start.
+    const byId = new Map([...(recent ?? []), ...alerts].map((a) => [a.data.id, a]))
+    return [...byId.values()].sort(
+      (a, b) =>
+        new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime() ||
+        b.data.risk_score - a.data.risk_score,
+    )
+  }, [recent, alerts])
+
+  const openId = chosenId === undefined ? feed[0]?.data.id : chosenId
 
   return (
     <div className="glass-panel flex h-full flex-col overflow-hidden rounded-2xl">
-      <div className="sticky top-0 z-10 flex items-center justify-between border-b border-primary/10 bg-surface/60 px-4 py-3 backdrop-blur-md">
-        <h2 className="flex items-center gap-2 text-base font-semibold text-on-surface">
-          <MaterialIcon name="list_alt" className="text-tertiary" size={18} />
-          Live Feed
-        </h2>
-        <span className="status-live flex items-center gap-1.5 rounded-full border px-2 py-1 text-xs font-medium">
-          <span className="live-dot" aria-hidden />
-          Real-time
-        </span>
-      </div>
-
-      <div className="flex-1 space-y-2 overflow-y-auto p-3">
-        {sortedAlerts.length === 0 ? (
-          <p className="px-2 py-8 text-center text-xs text-on-surface-variant">
-            No alerts yet — detection runs every {DETECTION_CYCLE_INTERVAL_SECONDS}s. New cases will
-            appear here as they are raised.
-          </p>
-        ) : (
-          sortedAlerts.map((alert) => {
-            const { data } = alert
-            const isSelected = selectedAlertId === data.id
-            const isStructural = isPeripheralStructural(data.pattern_type)
-
-            const isNewest = sortedAlerts[0] === alert
-
-            return (
-              <m.div
-                key={`${data.id}-${alert.timestamp}`}
-                initial={{ opacity: 0, x: 12 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={transition}
-                role="button"
-                tabIndex={0}
-                onClick={() => setSelectedAlertId(data.id)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault()
-                    setSelectedAlertId(data.id)
-                  }
-                }}
-                className={[
-                  'glass-panel w-full cursor-pointer rounded-lg border-l-2 p-3 text-left transition-all duration-300',
-                  riskBorderClass(data.risk_score),
-                  isSelected
-                    ? 'border-primary/30 bg-primary/5 ring-1 ring-primary/20'
-                    : 'hover:bg-surface-bright/40',
-                ].join(' ')}
-                style={
-                  isNewest && !reducedMotion
-                    ? { boxShadow: '0 0 0 1px rgba(125,211,252,0.35), 0 0 18px rgba(125,211,252,0.18)' }
-                    : undefined
-                }
-              >
-                <div className="mb-1 flex items-start justify-between gap-2">
-                  <RiskScorePill
-                    score={data.risk_score}
-                    confidence={data.confidence}
-                    compact
-                  />
-                  <span className="font-mono text-[10px] text-on-surface-variant">
-                    {formatRelativeTime(alert.timestamp)}
-                  </span>
-                </div>
-                <div className="group flex items-start justify-between gap-2">
-                  <Link
-                    to={`/accounts/${encodeURIComponent(data.account_id)}`}
-                    onClick={(e) => e.stopPropagation()}
-                    className="truncate text-sm font-medium text-on-surface transition-colors hover:text-primary"
-                  >
-                    {data.account_id}
-                  </Link>
-                  <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
-                    {isStructural && <PeripheralStructuralBadge compact />}
-                    <ConfidenceBadge confidence={data.confidence} />
-                  </div>
-                </div>
-                <p className="mt-1 truncate text-xs text-on-surface-variant">
-                  {formatPatternType(data.pattern_type)}
-                </p>
-                <p className="mt-0.5 text-[10px] uppercase tracking-wide text-on-surface-variant/70">
-                  {data.action}
-                </p>
-              </m.div>
-            )
-          })
-        )}
-      </div>
-
-      <div className="border-t border-primary/10 p-4">
-        <p className="mb-2 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-on-surface-variant">
-          <MaterialIcon name="psychology" size={14} />
-          Explainability
-        </p>
-        <AlertExplainability alertId={selectedAlertId} />
-      </div>
-
-      <div className="border-t border-primary/10 px-4 py-3">
+      <div className="flex items-center justify-between border-b border-primary/10 bg-surface/60 px-4 py-3">
+        <h2 className="text-base font-semibold text-on-surface">Latest alerts</h2>
         <Link
           to="/alerts"
           className="text-xs font-medium text-primary transition-colors hover:text-primary/80"
         >
-          View all alerts →
+          View all
         </Link>
       </div>
+
+      <ul className="flex-1 overflow-y-auto">
+        {feed.length === 0 && (
+          <li className="px-6 py-8 text-center text-xs text-on-surface-variant">
+            {recent === null
+              ? 'Loading alerts…'
+              : `No open alerts. Payments are checked every ${DETECTION_CYCLE_INTERVAL_SECONDS} seconds.`}
+          </li>
+        )}
+        {feed.map(({ data, timestamp }) => {
+          const isOpen = openId === data.id
+          return (
+            <m.li
+              key={data.id}
+              initial={{ opacity: 0, x: 12 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={transition}
+              className={`border-b border-primary/5 px-4 py-3 ${isOpen ? 'bg-primary/5' : ''}`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <Link
+                  to={`/accounts/${encodeURIComponent(data.account_id)}`}
+                  className="truncate text-sm font-medium text-on-surface transition-colors hover:text-primary"
+                >
+                  {data.account_id}
+                </Link>
+                <ConfidenceBadge confidence={data.confidence} className="shrink-0" />
+              </div>
+              <div className="mt-1 flex items-center justify-between gap-2 text-xs text-on-surface-variant">
+                <span className="truncate">
+                  {formatPatternType(data.pattern_type)} · {formatRelativeTime(timestamp)}
+                </span>
+                <button
+                  type="button"
+                  aria-expanded={isOpen}
+                  aria-label={`Why ${data.account_id} was flagged`}
+                  onClick={() => setChosenId(isOpen ? null : data.id)}
+                  className="flex shrink-0 items-center rounded font-medium text-primary hover:text-primary/80"
+                >
+                  Why?
+                  <MaterialIcon name={isOpen ? 'expand_less' : 'expand_more'} size={16} />
+                </button>
+              </div>
+              {isOpen && <AlertExplainability alertId={data.id} className="mt-3" />}
+            </m.li>
+          )
+        })}
+      </ul>
     </div>
   )
 }

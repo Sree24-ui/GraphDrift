@@ -1,86 +1,45 @@
-import { useEffect } from 'react'
-import { createPortal } from 'react-dom'
-
 import MaterialIcon from './MaterialIcon'
 
-const STORAGE_KEY = 'graphdrift.queueShortcutsSeen'
-
 const KEYS: [string, string][] = [
-  ['j / ↓', 'Next case'],
-  ['k / ↑', 'Previous case'],
-  ['Enter', 'Open or close details'],
+  ['j / k', 'Next or previous'],
+  ['Enter', 'Open or close'],
   ['c', 'Confirm fraud'],
-  ['x', 'Mark false positive'],
-  ['?', 'Show or hide this list'],
+  ['x', 'False alarm'],
 ]
 
 interface ShortcutHintProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  label: string
 }
 
-export default function ShortcutHint({ open, onOpenChange, label }: ShortcutHintProps) {
-  useEffect(() => {
-    // Show once, unprompted, then leave it to the ? key.
-    try {
-      if (!localStorage.getItem(STORAGE_KEY)) {
-        localStorage.setItem(STORAGE_KEY, '1')
-        onOpenChange(true)
-      }
-    } catch {
-      // Private mode or blocked storage: just don't auto-open.
-    }
-  }, [onOpenChange])
-
-  if (!open) {
-    return (
+/** A row above the table, so it never covers a case. Hidden on phones. */
+export default function ShortcutHint({ open, onOpenChange }: ShortcutHintProps) {
+  return (
+    <div className="hidden min-h-9 flex-wrap items-center justify-end gap-x-5 gap-y-1 px-6 py-1.5 text-xs text-on-surface-variant md:flex">
+      {open && (
+        <dl className="flex flex-wrap gap-x-5 gap-y-1">
+          {KEYS.map(([key, description]) => (
+            <div key={key} className="flex items-center gap-1.5">
+              <dt>
+                <kbd className="rounded border border-primary/20 bg-surface/60 px-1.5 py-0.5 font-mono text-primary">
+                  {key}
+                </kbd>
+              </dt>
+              <dd>{description}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
       <button
         type="button"
-        onClick={() => onOpenChange(true)}
+        onClick={() => onOpenChange(!open)}
+        aria-expanded={open}
         aria-keyshortcuts="?"
-        className="flex items-center gap-1 text-[10px] text-on-surface-variant hover:text-on-surface"
+        className="flex items-center gap-1 hover:text-on-surface"
       >
-        <MaterialIcon name="keyboard" size={14} />
-        Shortcuts (?)
+        <MaterialIcon name="keyboard" size={16} />
+        {open ? 'Hide shortcuts' : 'Shortcuts (?)'}
       </button>
-    )
-  }
-
-  // Portalled: the glass panels use backdrop-filter, which makes an ancestor
-  // the containing block for position:fixed and would strand this mid-header.
-  return createPortal(
-    <div
-      role="dialog"
-      aria-label={`${label} keyboard shortcuts`}
-      className="glass-panel fixed bottom-4 left-4 z-[90] w-60 rounded-xl border border-primary/20 p-3 text-xs shadow-lg md:left-[17rem]"
-    >
-      <div className="mb-2 flex items-center justify-between">
-        <p className="font-semibold text-on-surface">Keyboard shortcuts</p>
-        <button
-          type="button"
-          onClick={() => onOpenChange(false)}
-          aria-label="Close keyboard shortcuts"
-          className="rounded p-0.5 text-on-surface-variant hover:text-on-surface"
-        >
-          <MaterialIcon name="close" size={14} />
-        </button>
-      </div>
-      <dl className="space-y-1">
-        {KEYS.map(([key, description]) => (
-          <div key={key} className="flex items-center justify-between gap-3">
-            <dt className="shrink-0">
-              <kbd className="rounded border border-primary/20 bg-surface/60 px-1.5 py-0.5 font-mono text-[10px] text-primary">
-                {key}
-              </kbd>
-            </dt>
-            <dd className="text-right text-[11px] text-on-surface-variant">
-              {description}
-            </dd>
-          </div>
-        ))}
-      </dl>
-    </div>,
-    document.body,
+    </div>
   )
 }

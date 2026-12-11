@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 
+import { errorMessage } from '../api/client'
 import { useAuth } from '../auth/useAuth'
 import AppBackground from '../components/AppBackground'
 import MaterialIcon from '../components/MaterialIcon'
@@ -25,8 +26,8 @@ export default function Login() {
       const destination =
         (location.state as { from?: string } | null)?.from || '/'
       navigate(destination, { replace: true })
-    } catch {
-      setError('Login failed. Check your username and password.')
+    } catch (err) {
+      setError(errorMessage(err, 'Could not sign in'))
     } finally {
       setSubmitting(false)
     }
@@ -42,13 +43,13 @@ export default function Login() {
           </div>
           <div>
             <h1 className="font-headline text-2xl font-semibold text-primary">FraudGraph</h1>
-            <p className="text-sm text-on-surface-variant">Secure fraud operations</p>
+            <p className="text-sm text-on-surface-variant">Finds money-mule rings in UPI payments</p>
           </div>
         </div>
 
         <form onSubmit={submit} className="space-y-5">
           <div>
-            <label htmlFor="username" className="mb-2 block text-xs font-medium uppercase tracking-wide text-on-surface-variant">
+            <label htmlFor="username" className="mb-2 block text-sm font-medium text-on-surface-variant">
               Username
             </label>
             <input
@@ -62,7 +63,7 @@ export default function Login() {
             />
           </div>
           <div>
-            <label htmlFor="password" className="mb-2 block text-xs font-medium uppercase tracking-wide text-on-surface-variant">
+            <label htmlFor="password" className="mb-2 block text-sm font-medium text-on-surface-variant">
               Password
             </label>
             <input
@@ -83,7 +84,7 @@ export default function Login() {
           <button
             type="submit"
             disabled={submitting}
-            className="flex w-full items-center justify-center gap-2 rounded-xl border border-primary/30 bg-primary/20 px-5 py-3 font-medium text-primary transition hover:bg-primary/30 disabled:opacity-50"
+            className="btn-primary flex w-full items-center justify-center gap-2 py-3"
           >
             <MaterialIcon name="login" size={19} />
             {submitting ? 'Signing in…' : 'Sign in'}

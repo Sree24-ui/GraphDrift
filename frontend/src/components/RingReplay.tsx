@@ -86,21 +86,21 @@ export default function RingReplay({ hubs, payments, flagged }: RingReplayProps)
           ref={hostRef}
           role="img"
           aria-label={summary}
-          className="h-72 w-full cursor-grab overflow-hidden active:cursor-grabbing md:h-96"
+          className="h-[clamp(15rem,40vh,30rem)] w-full cursor-grab overflow-hidden active:cursor-grabbing"
         />
       )}
 
-      <dl className="grid grid-cols-3 gap-4 text-sm">
+      <dl className="grid grid-cols-3 gap-4 text-base font-medium">
         <div>
-          <dt className="text-xs text-primary">Paid in by {people(incoming, 'sender')}</dt>
+          <dt className="text-xs font-normal text-primary">Paid in by {people(incoming, 'sender')}</dt>
           <dd className="mt-0.5 tabular-nums text-on-surface">{formatCurrency(paid(incoming))}</dd>
         </div>
         <div className="text-center">
-          <dt className="text-xs text-on-surface-variant">Time elapsed</dt>
+          <dt className="text-xs font-normal text-on-surface-variant">Time elapsed</dt>
           <dd className="mt-0.5 tabular-nums text-on-surface">{formatElapsed(span * progress)}</dd>
         </div>
         <div className="text-right">
-          <dt className="text-xs text-tertiary">Paid out to {people(outgoing, 'receiver')}</dt>
+          <dt className="text-xs font-normal text-tertiary">Paid out to {people(outgoing, 'receiver')}</dt>
           <dd className="mt-0.5 tabular-nums text-on-surface">{formatCurrency(paid(outgoing))}</dd>
         </div>
       </dl>

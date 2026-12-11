@@ -1,10 +1,7 @@
 import {
   AmbientLight,
-  BufferGeometry,
   DirectionalLight,
   Group,
-  Line,
-  LineBasicMaterial,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
@@ -12,6 +9,7 @@ import {
   QuadraticBezierCurve3,
   Scene,
   SphereGeometry,
+  TubeGeometry,
   Vector3,
   WebGLRenderer,
 } from 'three'
@@ -109,9 +107,9 @@ export function createRingScene(
     const color = hubSet.has(payment.receiver) ? PAYER : PAYEE
     const bend = from.clone().lerp(to, 0.5).multiplyScalar(0.85)
     const curve = new QuadraticBezierCurve3(from, bend, to)
-    const lane = new Line(
-      new BufferGeometry().setFromPoints(curve.getPoints(24)),
-      new LineBasicMaterial({ color, transparent: true }),
+    const lane = new Mesh(
+      new TubeGeometry(curve, 24, 0.035, 6),
+      new MeshBasicMaterial({ color, transparent: true }),
     )
     const coin = new Mesh(sphere, new MeshBasicMaterial({ color: '#ffffff' }))
     coin.scale.setScalar(0.14)
@@ -134,7 +132,7 @@ export function createRingScene(
       const along = (progress - leaves) / TRAVEL
       coin.visible = along > 0 && along < 1
       if (coin.visible) curve.getPoint(along, coin.position)
-      lane.material.opacity = along >= 1 ? 0.75 : 0.15
+      lane.material.opacity = along >= 1 ? 0.8 : 0.15
       if (along >= 1 && held.has(payment.receiver)) {
         held.set(payment.receiver, held.get(payment.receiver)! + payment.amount)
       }
@@ -149,6 +147,8 @@ export function createRingScene(
     for (const [id, node] of nodes) {
       node.material.color.set(progress >= 1 && flagged.has(id) ? FLAGGED : restColor.get(id)!)
     }
+    // A slow turn as the replay plays, so the depth reads from across a room.
+    scene.rotation.y = 0.5 * (1 - progress)
     draw()
   }
 
@@ -174,12 +174,14 @@ export function createRingScene(
       resized.disconnect()
       controls.dispose()
       scene.traverse((object) => {
-        if (object instanceof Mesh || object instanceof Line) {
+        if (object instanceof Mesh) {
           object.geometry.dispose()
           object.material.dispose()
         }
       })
       renderer.dispose()
+      // Free the GPU context now: browsers cap how many a page may hold.
+      renderer.forceContextLoss()
       renderer.domElement.remove()
     },
   }

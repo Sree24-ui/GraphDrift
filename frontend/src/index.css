@@ -99,21 +99,20 @@
   }
 
   .page-title {
-    @apply text-xl font-semibold tracking-tight text-on-surface md:text-2xl;
+    @apply text-2xl font-semibold tracking-tight text-on-surface;
   }
 
   .page-subtitle {
-    @apply text-xs text-on-surface-variant md:text-sm;
-  }
-
-  .glacier-text-glow {
-    text-shadow: 0 0 10px rgba(125, 211, 252, 0.3);
+    @apply mt-1 text-sm text-on-surface-variant;
   }
 
   .kpi-card {
-    @apply glass-panel relative overflow-hidden rounded-xl p-5 transition-all duration-300
-      hover:-translate-y-0.5 hover:border-primary/30 hover:bg-surface/70
-      hover:shadow-[0_0_24px_rgba(125,211,252,0.16)];
+    @apply glass-panel rounded-xl px-5 py-4;
+  }
+
+  .btn-primary {
+    @apply rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-on-primary transition-colors
+      hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-40;
   }
 
   /* The accent only ever appeared as a <=20% tint or 1px text, so nothing on
@@ -135,22 +134,8 @@
     box-shadow: 0 0 18px rgba(125, 211, 252, 0.22);
   }
 
-  .kpi-card-gradient::before {
-    content: '';
-    @apply absolute inset-0 opacity-0 transition-opacity duration-500;
-    background: linear-gradient(
-      to bottom right,
-      rgba(125, 211, 252, 0.1),
-      transparent
-    );
-  }
-
-  .kpi-card:hover .kpi-card-gradient::before {
-    @apply opacity-100;
-  }
-
   .data-table-head {
-    @apply border-b border-primary/10 bg-surface/30 text-xs font-semibold uppercase tracking-wider text-on-surface-variant;
+    @apply whitespace-nowrap border-b border-primary/10 bg-surface/30 text-xs font-medium text-on-surface-variant;
   }
 
   .data-table-row {
@@ -200,51 +185,6 @@
     transition-duration: 0.001ms !important;
     scroll-behavior: auto !important;
   }
-
-  .kpi-card:hover {
-    @apply translate-y-0;
-  }
-}
-
-@keyframes fadeSlideIn {
-  from {
-    opacity: 0;
-    transform: translateX(8px);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(0);
-  }
-}
-
-@keyframes bubbleFloat {
-  0% {
-    transform: translateY(0) scale(1);
-    opacity: 0;
-  }
-  10% {
-    opacity: 1;
-  }
-  90% {
-    opacity: 1;
-  }
-  100% {
-    transform: translateY(-100vh) scale(1.2);
-    opacity: 0;
-  }
-}
-
-.bubble {
-  position: absolute;
-  border-radius: 50%;
-  background: radial-gradient(
-    circle at 30% 30%,
-    rgba(125, 211, 252, 0.12),
-    rgba(125, 211, 252, 0.02)
-  );
-  border: 1px solid rgba(125, 211, 252, 0.06);
-  animation: bubbleFloat linear infinite;
-  pointer-events: none;
 }
 
 .timeline-slider {

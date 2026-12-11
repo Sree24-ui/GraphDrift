@@ -18,7 +18,7 @@ export default function ConfidenceBadge({
   return (
     <span
       className={[
-        'inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide',
+        'inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold capitalize',
         styles[confidence],
         className,
       ].join(' ')}

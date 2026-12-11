@@ -74,19 +74,19 @@ test('alert queue (by ring, expanded) has no accessibility violations', async ({
 
 test('alert queue (by account) has no accessibility violations', async ({ page }) => {
   await page.goto('/alerts')
-  await page.getByRole('button', { name: 'By Account' }).click()
+  await page.getByRole('button', { name: 'By account' }).click()
   await expect(page.locator('[data-queue-row]').first()).toBeVisible()
   expect(await scan(page)).toEqual([])
 })
 
 test('account detail has no accessibility violations', async ({ page }) => {
   await page.goto('/alerts')
-  await page.getByRole('button', { name: 'By Account' }).click()
+  await page.getByRole('button', { name: 'By account' }).click()
   const account = page.locator('[data-queue-row] a[href^="/accounts/"]').first()
   await expect(account).toBeVisible()
   await account.click()
   await expect(page).toHaveURL(/\/accounts\//)
-  await expect(page.getByRole('complementary', { name: 'Connected entities' })).toBeVisible()
+  await expect(page.getByRole('complementary', { name: 'Connected accounts' })).toBeVisible()
   expect(await scan(page)).toEqual([])
 })
 
@@ -99,7 +99,7 @@ test('attack lab, with a finished run, has no accessibility violations', async (
 
 test('reports has no accessibility violations', async ({ page }) => {
   await page.goto('/reports')
-  await expect(page.getByRole('heading', { name: 'Performance Analytics' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Reports' })).toBeVisible()
   expect(await scan(page)).toEqual([])
 })
 
@@ -107,7 +107,7 @@ test('settings has no accessibility violations', async ({ page }) => {
   await page.goto('/settings')
   // Deliberately not the slider's label: the readiness check must not depend
   // on the thing the scan is here to catch.
-  await expect(page.getByRole('heading', { name: 'Detection Sensitivity' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Detection sensitivity' })).toBeVisible()
   expect(await scan(page)).toEqual([])
 })
 

@@ -1,10 +1,10 @@
 # FraudGraph — Project Reference
 
 FraudGraph (formerly GraphDrift; also called FraudGuard) is a real-time detection system for
-**UPI money-mule fraud**. It watches a stream of payments, scores every account
-on two independent layers — how anomalous its own behaviour is, and whether it
-sits at the centre of a hub-and-spoke ring — fuses those scores, and hands the
-highest-risk accounts and rings to human analysts for review.
+**UPI money-mule fraud**. It watches a stream of payments and looks for the shape
+of a mule ring: many accounts pay one account, which quickly pays several
+others. When a run like that is too unlikely to be chance, it raises an alert
+with the reason and the odds, for a human analyst to review.
 
 This document is the single entry point to the project: what it is, how it
 works, how to run and test it, what it has been measured to achieve, and what
@@ -42,15 +42,16 @@ source of truth for any figure you intend to cite.
 | | |
 |---|---|
 | Repository | https://github.com/Sree24-ui/GraphDrift (branch `main`) |
-| Backend tests | **119 passing** |
-| Frontend | `npm run build`, `tsc --noEmit`, `oxlint` all clean; 11 Playwright checks green (8 axe scans, 3 reduced-motion) |
+| Backend tests | **141 passing** (119 at mid-semester) |
+| Frontend | `npm run build`, `tsc --noEmit`, `oxlint` all clean; 14 Playwright checks green (axe scans of every page, reduced-motion) |
 | CI | GitHub Actions — backend (pytest), frontend (build) and accessibility (axe) jobs |
 | Python | **3.14** (pinned in CI to match development) |
 | Node | **24.20.0** — Active LTS "Krypton" line (pinned in CI) |
 | Backend deps | 22 direct pins in `requirements.txt`; full transitive lock in `requirements.lock` (CI installs from it) |
-| Detection default | single-node hub concentration; co-hub scoring **off**; learned signal **off** |
-| Frontend bundle | initial load 340 KB (113 KB gzip) across three entry chunks; every authenticated page is lazy-loaded |
-| Last verified end-to-end | **2026-09-18** — both suites, axe scans, and the production-gate and session-revocation checks run against live servers |
+| Detection default | **burst scan on** (§3.9): it alone raises alerts; Layers 1 and 2 supply the 0-5 scores. `enable_burst_scan: false` restores the mid-semester detector. Co-hub scoring and learned signal **off** |
+| Server start | 1.0 s and 131 MB to load (was 2.4 s and 241 MB): scikit-learn and scipy.stats load only for the optional learned signal |
+| Frontend bundle | initial JavaScript 352 KB (115 KB gzip); every authenticated page and the three.js scene are lazy-loaded |
+| Last verified end-to-end | **2026-12-11** — both suites, axe scans, all ten Attack Lab situations against a live server |
 
 ---
 
@@ -63,22 +64,22 @@ source of truth for any figure you intend to cite.
                                      │ every 45s
                      ┌───────────────▼──────────────────────────┐
                      │  run_detection_cycle                      │
-                     │   Layer 1  Mahalanobis GDI  (15m + 60m)   │
-                     │   Layer 2  Louvain rings    (15m + 60m)   │
-                     │   Fusion   percentile 50/50, union top-k  │
-                     │   Peripheral cascade (15m)                │
-                     │   Persist  alerts + score history         │
+                     │   Layers 1+2  risk scores, 15 min         │
+                     │   Layer 3     burst scan, 60 min          │
+                     │               raises the alerts           │
+                     │   Persist     alerts + score history      │
                      └───────────────┬──────────────────────────┘
                                      │  every 10th cycle (opt-in)
                      ┌───────────────▼──────────────────────────┐
                      │  calibration tick → alert top-share       │
                      └───────────────┬──────────────────────────┘
                                      │
-          REST (JWT bearer) ◀────────┼────────▶ WebSocket /ws/live-feed (?token=)
+          REST (JWT bearer) ◀────────┼────────▶ WebSocket /ws/live-feed
                                      │
                      ┌───────────────▼──────────────────────────┐
                      │  React SPA — Live Monitor, Alert Queue,   │
-                     │  Account Detail, Reports, Settings        │
+                     │  Attack Lab, Account Detail, Reports,     │
+                     │  Settings                                 │
                      └──────────────────────────────────────────┘
 ```
 
@@ -96,11 +97,18 @@ number is defined exactly once.
 
 Three background tasks run in the FastAPI lifespan (`app/main.py`): the
 transaction simulator, the detection loop (45 s), and a metrics broadcaster
-(10 s).
+(10 s). On an empty database they wait for `simulation/backfill.py` to write one
+hour of traffic and its detection cycles, so a freshly deployed server is not
+blank (`startup_backfill_minutes`).
 
 ---
 
 ## 3. Detection pipeline
+
+§3.1–3.8 describe the mid-semester detector. Since December 2026, **§3.9 decides
+what is flagged**; Layers 1 and 2 still produce every account's 0-5 score,
+colour and trend. The union (§3.4) and cascade (§3.5) run only with
+`enable_burst_scan: false`.
 
 ### 3.1 Layer 1 — node anomaly (GDI)
 
@@ -219,9 +227,42 @@ inactive, and logs why, until there are **50 labels of each class from at least
 project it refuses: the real review history is 3–13 labels per class. See
 §12.10.
 
+### 3.9 Layer 3: burst scan (default since December 2026)
+
+`app/detection/burst.py`. The mid-semester detector ranked accounts and flagged
+the top 5%, so it always flagged someone, and a short attack inside a long
+window was out-ranked by merely busy accounts. The burst scan replaces *rank*
+with *evidence*. For each account, over the last 60 minutes:
+
+1. **Find the hourglass.** Slide two windows that end together, a collecting
+   one and an equal or shorter paying-out one (pairs of 2.5, 5, 10 and 20
+   minutes), counting **distinct** payers and payees. At least three of each.
+2. **Ask how likely each side is.** Under normal traffic both counts are Poisson
+   at the larger of the population's rate and the account's own rate outside the
+   window. Each side must reach p ≤ 0.05 by itself, which is what separates a
+   mule from a busy shop (in only) or a payroll run (out only).
+3. **Correct for how often we looked.** Joint probability × accounts × windows =
+   *expected false alarms* per scan. Alert if it is **≤ 0.05**.
+
+Worked example (seed 11 background, classic ring): 0.179 payers per minute is
+normal, so 0.45 in 2.5 minutes. Nine is a 1.4-in-a-billion event on each side.
+Over 169 accounts × 147 windows the expected false alarms are 4.5 × 10⁻¹⁴. In
+the same traffic 4 in / 4 out gives 0.035 (alert) and 3 in / 4 out 0.32 (left
+alone).
+
+Amounts are never used to find a burst, only to drop incidental payments (under
+0.5% of a leg) from its member list. The hub and all its counterparties share
+one ring case; members score 0.75 of the hub.
+
+The 0.05 is a design target. On 30 further seeds of fraud-free traffic, 9 of 120
+scans raised a chance burst (7.5%): real traffic is clumpier than Poisson.
+
 ---
 
 ## 4. Analyst-feedback calibration
+
+Calibration moves the alert top-share, which the burst scan does not use: it only
+has an effect with `enable_burst_scan: false`, and Settings hides it otherwise.
 
 `app/detection/calibration.py` — an opt-in **control loop on the alert
 top-share**, not a filter. Default **off**.
@@ -264,7 +305,9 @@ Settings are **in memory** and reset when the process restarts.
 - **Admin-only:** `PATCH /api/settings` and
   `POST /api/settings/calibration/tick`.
 - **WebSocket:** browsers cannot set headers on a WebSocket handshake, so the
-  same JWT is passed as `?token=`. HTTP and WebSocket validate through one
+  JWT is offered as a subprotocol (`["bearer", <token>]`). It used to travel as
+  `?token=`, which put live session tokens in the host's request logs; tokens
+  in the URL are now refused. HTTP and WebSocket validate through one
   shared function, `user_from_token`, so they cannot drift apart. A missing or
   invalid token is refused before the connection is accepted (the client sees
   `HTTP 403`). The check runs off the event loop and releases its DB
@@ -323,7 +366,9 @@ All paths except those marked **public** require `Authorization: Bearer <jwt>`.
 | GET | `/api/settings` | user | top-share, calibration state, frozen system knobs |
 | PATCH | `/api/settings` | **admin** | set top-share / enable calibration |
 | POST | `/api/settings/calibration/tick` | **admin** | force a calibration tick (debug) |
-| WS | `/ws/live-feed?token=` | user | `transaction`, `alert`, `metrics_update` messages |
+| GET | `/api/lab/scenarios` | user | Attack Lab situations |
+| POST | `/api/lab/run` | **admin** | stage one situation in the live stream, run a detection cycle, return the verdict |
+| WS | `/ws/live-feed` (token as subprotocol) | user | `transaction`, `alert`, `metrics_update` messages |
 
 Interactive docs are served at `/docs` when the backend is running.
 
@@ -339,8 +384,9 @@ Interactive docs are served at `/docs` when the backend is running.
 | Live Monitor | `/` | live force-directed graph, metrics, streaming alert feed with explainability, 15-minute replay scrubber |
 | Alert Queue | `/alerts` | filter/sort alerts; **By Account** or **By Ring** view; single and bulk review |
 | Account Detail | `/accounts/:accountId` | features, score history, transactions, connected accounts |
+| Attack Lab | `/lab` | stage any of ten situations (six fraud, four innocent) in the live stream and see the verdict, the reason, and a 3D replay |
 | Reports | `/reports` | alert volumes, outcomes, confirmed rate with a small-sample warning (< 20 reviewed), CSV export |
-| Settings | `/settings` | alert top-share slider, calibration toggle and status (admin-only writes) |
+| Settings | `/settings` | how the detector decides; top-share slider and calibration only with the burst scan off (admin-only writes) |
 
 Notable implementation details:
 
@@ -361,9 +407,14 @@ Notable implementation details:
   its own chunk was measured and rejected: it is used by one page and is that
   page's main content, so it costs an extra request and +4 KB gzip overall to
   take 2.6 KB gzip off the initial load.
-- Every WebSocket URL is built by one function, `liveFeedUrl()`, so no socket
-  can omit the token. A 401 or a WebSocket close with 1008 both fire the same
+- Every live socket is opened by one function, `openLiveFeed()`, so none can
+  omit the token or leak it into a URL. A 401 or a WebSocket close with 1008 both fire the same
   sign-out event.
+- **3D ring replay** (`RingReplay.tsx`, `ringScene.ts`): the payments of one
+  burst, scrubbed through time. Plain three.js, loaded on demand, rendered only
+  when something changes. Under `prefers-reduced-motion` it opens on the finished
+  ring, a table carries the same payments as text, and without WebGL the table
+  stands alone.
 - Below 1280 px Live Monitor stacks and scrolls, with the graph kept at a
   usable height (it previously collapsed to 2 px on laptop and tablet widths).
   Queue action columns are sticky, so review buttons stay visible.
@@ -428,6 +479,7 @@ JSON first, never a literal in a module or page.
 | Layer 2 | `louvain_resolution` 2.0, `risk_threshold` 2.0, `min_ring_member_count` 4, `ring_hub_weight` 0.45, `ring_external_weight` 0.30, `ring_recent_weight` 0.15, `community_similarity_threshold` 0.7 |
 | Peripheral | `peripheral_hub_connection_base` 3.5, `peripheral_pattern_consistency_bonus` 1.0, `peripheral_min_qualifying_score` 3.5 |
 | Learned signal | `enable_learned_signal` **false**, `learned_signal_min_labels_per_class` 50, `learned_signal_fusion_weight` 0.5 |
+| Burst scan | `enable_burst_scan` **true**, `burst_scales_minutes` [2.5, 5, 10, 20], `burst_min_counterparties` 3, `burst_leg_significance` 0.05, `burst_max_expected_false_alarms` 0.05, `burst_min_flow_share` 0.005, `burst_member_risk_factor` 0.75, `startup_backfill_minutes` 60 |
 | Co-hub | `enable_cohub_scoring` **false**, `co_hub_max_set_size` 4, `co_hub_similarity_ratio` 0.6, `co_hub_separation_ratio` 2.0 |
 | Calibration | window 50, band 0.60–0.85, step 0.5 pp, clamp 2–15%, 2 consecutive ticks, every 10 cycles, `min_reviewed_sample` 20 |
 | Runtime | detection 45 s, metrics 10 s, simulation 2 s, `alert_staleness_hours` 2, `replay_step_seconds` 30 |
@@ -464,7 +516,9 @@ Kept as literals on purpose: CSS/layout values and chart colours, page sizes
 algorithm name (configurable algorithms invite alg-confusion), the 12-character
 password floor, Argon2 library defaults (they track RFC 9106), the 256-character
 password cap (bounds hashing work per request), UPI handle suffixes and the Faker
-locale, simulator attack shapes (e.g. the 2–5% mule skim), evaluation-corpus
+locale, simulator attack shapes (e.g. the 2–5% mule skim) and the ten Attack Lab
+situations (`simulation/scenarios.py`: who pays whom and when, never the
+verdict, which the live detector decides), evaluation-corpus
 compression factors (PaySim ÷20, IBM ÷332, IBM 48 h slice), the learned
 signal's small-data LightGBM hyperparameters and its 5×5 CV shape (tune with
 nested CV once labels number in the thousands), and the frozen
@@ -495,14 +549,14 @@ graphdrift/
 │   │   │                           Alert, RingReviewAction, AccountScoreHistory
 │   │   ├── api/                    auth, alerts, rings, accounts, graph,
 │   │   │                           reports, settings, websocket, deps, schemas
-│   │   ├── detection/              features, node_anomaly, community, fusion,
+│   │   ├── detection/              burst, features, node_anomaly, community, fusion,
 │   │   │                           structural_pass, calibration, learned_signal,
 │   │   │                           lifecycle, ring_id, cycle_timing
-│   │   └── simulation/             generator, adversarial_attacks
+│   │   └── simulation/             generator, adversarial_attacks, scenarios, backfill
 │   ├── evaluation/                 benchmarks, eval harnesses, RESULTS.md, data/
 │   ├── scripts/                    create_user, reset_demo_data,
 │   │                               seed_ui_fixture, measure_alert_volume
-│   ├── tests/                      119 tests
+│   ├── tests/                      141 tests
 │   ├── requirements.txt            exact direct pins
 │   └── requirements.lock           full transitive lock (CI installs this)
 └── frontend/
@@ -607,6 +661,9 @@ cd ../frontend && npm run test:a11y
 | `test_scoring.py` | Mahalanobis, GDI ordering, ring risk (hub vs distributed), fusion, multi-scale union, explanation cache, co-hub off-by-default and gate cases, **exact top-k budget**, **cross-process determinism of tie-breaking** |
 | `test_learned_signal.py` | feature parity between live rows and persisted explanations, trivial-baseline comparison, account-grouped folds, cold-start and no-signal refusals, **flag-off fused scores pinned to pre-change values** |
 | `test_eval_tooling.py` | tie diagnostics, `run_eval` patches only its own rows, **every RESULTS.md section still exists** |
+| `test_burst.py` | finds rings at every scale, leaves one-sided traffic and quiet hours alone, one case per ring, off switch restores the mid-semester path |
+| `test_live_feed.py` | a stalled client cannot freeze the live feed |
+| `test_lab.py` | scenario shapes, verdicts, admin-only runs |
 | `test_rings.py` | stable ring IDs, peripheral inheritance, bulk ring review |
 | `test_calibration.py` | stress streams, damping, clamps, status exclusion, manual override, live tick cadence |
 | `test_closed_loop_calibration.py` | per-alert window scoping of ground truth; short-horizon closed loop |
@@ -628,8 +685,41 @@ in `frontend/tests/a11y.spec.ts` against the real pages.
 
 ## 12. Evaluation results
 
-Everything below is the **default configuration** (`enable_cohub_scoring:
-false`, `enable_learned_signal: false`). Full tables, per-seed breakdowns and methodology notes are in
+### 12.0 End-semester detector (2026-12-11, current default)
+
+Same five seeds, accounts, labels and metrics as §12.1's hybrid row;
+`python -m evaluation.eval_endsem`.
+
+| | Mid-semester | End-semester |
+|---|---|---|
+| F1 | 0.691 ± 0.065 | **0.912 ± 0.086** |
+| Precision | 0.710 ± 0.105 | **0.946 ± 0.048** |
+| Recall | 0.683 ± 0.086 | **0.890 ± 0.138** |
+| False-positive rate | 0.191 ± 0.013 | **0.043 ± 0.058** |
+| Accounts flagged with no fraud present | 16.0 (max 19) | **0** |
+| `straddle_60`, `diluted_hub` | 0/5, 0/5 | **5/5, 5/5** |
+| Busy shop, payroll, split bill wrongly flagged | 10/10 each | **0/10 each** |
+| Event organiser wrongly flagged | 10/10 | 10/10 |
+| Ring spread over 55 minutes caught | 10/10 | **0/10 (worse)** |
+| Cycle at 5,000 accounts | 5.84 s | **0.55 s** |
+
+Seed 7 is the weakest (F1 0.769, recall unchanged at 0.652); seed 99 has the
+worst false-positive rate (0.141). The detector was built on seeds 11–15; the
+five seeds above were looked at three times while finishing it, so they are
+nearly, not perfectly, unseen. The mid-semester 10/10 on the 55-minute ring is
+not discrimination: it flagged all four innocent look-alikes too.
+
+**External data: still no signal.** On the IBM slice it flags 12 hubs of 205,693
+accounts and all 12 carry a laundering label, but they are 12 of the 13 busiest
+accounts, and the 12 busiest are all labelled too. Picking by volume does as
+well, so this must not be cited as a success. PaySim's last hour holds no labelled
+fraud and nothing is flagged.
+
+### Mid-semester results
+
+Everything in §12.1–12.10 is the **mid-semester configuration**
+(`enable_burst_scan: false`, `enable_cohub_scoring: false`,
+`enable_learned_signal: false`). Full tables, per-seed breakdowns and methodology notes are in
 [`RESULTS.md`](backend/evaluation/RESULTS.md).
 
 ### 12.1 Headline — multi-seed synthetic (n = 5 seeds, mean ± std)
@@ -809,6 +899,18 @@ changed, and a subprocess test pins it.
 
 ## 13. Known limitations and open evasion vectors
 
+Current detector:
+
+- **A ring spread over about 55 minutes is missed.** At that pace each side looks
+  like ordinary life inside every window.
+- **An organiser who collects from many and pays out several is flagged.** It has
+  a mule's shape; payments alone cannot tell them apart, so a person decides.
+- **Simulated data only** (§12.0, external data).
+- **Fewer than three payers or three payees** is never a burst, by design.
+
+The list below was written for the mid-semester detector. Items 1, 2, 4 and 10
+are closed by §3.9 and apply only with `enable_burst_scan: false`.
+
 1. **Burst attacks older than ~15 minutes are invisible (`straddle_60`).**
    This is not a window-alignment problem — windows already slide. A 3-minute
    burst of ~10 transactions is simply unremarkable on a 60-minute scale: the
@@ -871,7 +973,9 @@ changed, and a subprocess test pins it.
 | Calibration is off by default, fixed-step, damped | stability over responsiveness; operators must opt in |
 | Calibration tick outside `run_detection_cycle` | keeps evaluation and benchmarks comparable |
 | All endpoints authenticated at router level | the UI already gated every page; the API did not |
-| WebSocket token via query string, shared validator | browsers cannot set handshake headers; one validator prevents drift |
+| Alert on evidence, not a top-5% quota | a quota accuses someone even when nothing is wrong, and lets busy accounts crowd out real rings |
+| Both legs must be unlikely by themselves | a shop has only the in-leg, a payroll only the out-leg |
+| WebSocket token via subprotocol, shared validator | browsers cannot set handshake headers, and URLs are logged; one validator prevents drift |
 | Co-hub scoring shipped but off | closes one evasion at a cost to every other measure |
 | Learned signal shipped but off, and self-disabling | it must not activate on a handful of labels, or on a model no better than "always confirmed" |
 | Learned signal trained unweighted | `class_weight="balanced"` moves the decision threshold and fails the gate at identical ranking quality |
@@ -885,6 +989,10 @@ changed, and a subprocess test pins it.
 
 ## 15. Known tooling issues and follow-ups
 
+- **Fixed:** one live-feed client that stayed connected but stopped reading (a
+  sleeping laptop) froze the feed for every other client and stopped the
+  simulator. Sends now run together with a 2 s limit, and a stalled client is
+  dropped. `test_live_feed.py` covers it.
 - **Fixed:** `bench_perf.py` printed conclusions it had not measured ("at
   5,000 accounts mean cycle already exceeds the 45s live interval" while its
   own table said 7.1 s; a steady-state pair of "79.6 s / 74.3 s") and rewrote
@@ -929,7 +1037,7 @@ changed, and a subprocess test pins it.
   `X-Forwarded-For`-aware key function that took the **rightmost** hop would
   be the alternative.
 - **Suggested next work:** persist settings across restarts; expose the
-  calibration band/step/clamp in the UI; scale-invariant burst features;
+  calibration band/step/clamp in the UI; a look-back beyond one hour;
   a fraud-density-varying trace for closed-loop calibration; record each
   cycle's actual top-k cutoff so the account chart can show a real threshold.
 

@@ -9,25 +9,26 @@ import RingReplay from './RingReplay'
 interface Layer1Factor {
   feature: string
   contribution_pct: number
-  z_score: number
 }
 
 interface Layer2Detail {
-  community_id: number
-  hub_account_id?: string | null
-  hub_concentration: number
-  member_count: number
-  ring_risk_score: number
   reason: string
-  is_hub_account?: boolean
 }
 
 interface PeripheralDetail {
   linked_hub_account_id: string
-  leg_pattern: string
   tx_count: number
-  in_degree: number
-  out_degree: number
+}
+
+const FACTOR_LABELS: Record<string, string> = {
+  in_degree: 'People paying in',
+  out_degree: 'People paid out to',
+  in_count: 'Payments in',
+  out_count: 'Payments out',
+  amount_entropy: 'Mix of amounts',
+  counterparty_diversity: 'Number of different people',
+  fan_ratio: 'In and out balance',
+  burstiness: 'Payments bunched together',
 }
 
 interface BurstDetail {
@@ -51,7 +52,7 @@ interface AlertExplainabilityProps {
 
 export default function AlertExplainability({
   alertId,
-  emptyMessage = 'Select an alert to view contributing factors.',
+  emptyMessage = 'Pick an alert to see why it was flagged.',
   className = '',
 }: AlertExplainabilityProps) {
   const [detail, setDetail] = useState<AlertDetail | null>(null)
@@ -123,7 +124,7 @@ export default function AlertExplainability({
   }
 
   if (loading) {
-    return <p className={`text-xs text-on-surface-variant ${className}`}>Loading explanation...</p>
+    return <p className={`text-xs text-on-surface-variant ${className}`}>Loading…</p>
   }
 
   if (error) {
@@ -138,16 +139,17 @@ export default function AlertExplainability({
 
   if (!detail?.feature_breakdown) {
     return (
-      <p className={`text-xs text-on-surface-variant ${className}`}>No explanation available.</p>
+      <p className={`text-xs text-on-surface-variant ${className}`}>No explanation was stored for this alert.</p>
     )
   }
 
   const breakdown = detail.feature_breakdown
   const primaryReason =
     typeof breakdown.primary_reason === 'string' ? breakdown.primary_reason : null
-  const layer1 = Array.isArray(breakdown.layer1_breakdown)
-    ? (breakdown.layer1_breakdown as Layer1Factor[])
-    : []
+  // Anything that rounds to 0% explains nothing.
+  const factors = (
+    Array.isArray(breakdown.layer1_breakdown) ? (breakdown.layer1_breakdown as Layer1Factor[]) : []
+  ).filter((factor) => factor.contribution_pct >= 0.5)
   const layer2 =
     breakdown.layer2_detail && typeof breakdown.layer2_detail === 'object'
       ? (breakdown.layer2_detail as Layer2Detail)
@@ -160,99 +162,59 @@ export default function AlertExplainability({
     breakdown.detection_method === 'peripheral_structural' || peripheral !== null
 
   return (
-    <div className={`space-y-3 ${className}`}>
-      {isStructural && (
-        <p className="rounded-lg border border-tertiary/30 bg-tertiary/10 px-2 py-1.5 text-[11px] text-tertiary">
-          Low-confidence structural association — flagged for 1-hop leg pattern
-          near a fusion hub, not full Mahalanobis + ring scoring.
-        </p>
-      )}
-
-      {!burst && typeof breakdown.detection_window === 'number' && (
-        <p className="text-[10px] font-medium uppercase tracking-wide text-on-surface-variant">
-          Detection window: {breakdown.detection_window} minutes
-          {(() => {
-            const byWindow = breakdown.fused_score_by_window
-            if (!byWindow || typeof byWindow !== 'object') {
-              return ''
-            }
-            const scores = byWindow as Record<string, number>
-            const score15 = Number(scores[15] ?? scores['15'] ?? 0)
-            const score60 = Number(scores[60] ?? scores['60'] ?? 0)
-            return ` · 15m=${score15.toFixed(2)} / 60m=${score60.toFixed(2)}`
-          })()}
-        </p>
-      )}
-
-      {primaryReason && (
-        <p className="text-xs leading-relaxed text-on-surface">{primaryReason}</p>
-      )}
-
-      {ring &&
-        (replayFor === alertId ? (
-          <RingReplay key={alertId} {...ring} />
-        ) : (
-          <button
-            type="button"
-            onClick={() => setReplayFor(alertId)}
-            className="flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary hover:bg-primary/20"
-          >
-            <MaterialIcon name="view_in_ar" size={16} />
-            Replay in 3D
-          </button>
-        ))}
-
-      {layer1.length > 0 && (
-        <div className="space-y-2">
-          <p className="text-[10px] font-medium uppercase tracking-wide text-on-surface-variant">
-            Layer 1 factors
+    <div className={`space-y-4 text-xs text-on-surface-variant ${className}`}>
+      <div className="space-y-3">
+        {isStructural && (
+          <p className="rounded-lg border border-tertiary/30 bg-tertiary/10 px-2 py-1.5 text-tertiary">
+            Weak evidence: flagged for dealing directly with a flagged account, not for
+            its own payments.
           </p>
-          {layer1.map((factor) => (
+        )}
+
+        {primaryReason && (
+          <p className="max-w-prose leading-relaxed text-on-surface">{primaryReason}</p>
+        )}
+
+        {ring &&
+          (replayFor === alertId ? (
+            <RingReplay key={alertId} {...ring} />
+          ) : (
+            <button
+              type="button"
+              onClick={() => setReplayFor(alertId)}
+              className="flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-3 py-1.5 font-medium text-primary hover:bg-primary/20"
+            >
+              <MaterialIcon name="view_in_ar" size={16} />
+              Replay in 3D
+            </button>
+          ))}
+
+        {layer2 && !burst && layer2.reason !== primaryReason && <p className="max-w-prose">{layer2.reason}</p>}
+
+        {peripheral && (
+          <p>
+            {peripheral.tx_count} payments with {peripheral.linked_hub_account_id}
+          </p>
+        )}
+      </div>
+
+      {factors.length > 0 && (
+        <div className="space-y-2">
+          <p className="font-medium text-on-surface">What is unusual here</p>
+          {factors.map((factor) => (
             <div key={factor.feature} className="space-y-1">
-              <div className="flex justify-between text-[11px] text-on-surface-variant">
-                <span>{factor.feature.replace(/_/g, ' ')}</span>
-                <span>{factor.contribution_pct.toFixed(1)}%</span>
+              <div className="flex justify-between">
+                <span>{FACTOR_LABELS[factor.feature] ?? factor.feature.replace(/_/g, ' ')}</span>
+                <span className="tabular-nums">{Math.round(factor.contribution_pct)}%</span>
               </div>
               <div className="h-1.5 overflow-hidden rounded-full bg-surface-bright">
                 <div
-                  className="h-full rounded-full bg-primary transition-all duration-300"
-                  style={{
-                    width: `${Math.min(100, Math.max(0, factor.contribution_pct))}%`,
-                  }}
+                  className="h-full rounded-full bg-primary"
+                  style={{ width: `${Math.min(100, factor.contribution_pct)}%` }}
                 />
               </div>
             </div>
           ))}
-        </div>
-      )}
-
-      {peripheral && (
-        <div className="space-y-1 border-t border-primary/10 pt-3 text-[11px] text-on-surface-variant">
-          <p className="text-[10px] font-medium uppercase tracking-wide text-on-surface-variant">
-            Structural association
-          </p>
-          <p>
-            Linked hub: {peripheral.linked_hub_account_id} · pattern{' '}
-            {peripheral.leg_pattern.replace(/_/g, ' ')}
-          </p>
-          <p>
-            {peripheral.tx_count} tx in window · in_deg={peripheral.in_degree}{' '}
-            out_deg={peripheral.out_degree}
-          </p>
-        </div>
-      )}
-
-      {layer2 && (
-        <div className="space-y-1 border-t border-primary/10 pt-3 text-[11px] text-on-surface-variant">
-          <p className="text-[10px] font-medium uppercase tracking-wide text-on-surface-variant">
-            Layer 2 — community ring
-          </p>
-          <p>{layer2.reason}</p>
-          <p>
-            Hub: {layer2.hub_account_id ?? 'unknown'} · concentration{' '}
-            {(layer2.hub_concentration * 100).toFixed(0)}% · {layer2.member_count}{' '}
-            members
-          </p>
         </div>
       )}
     </div>

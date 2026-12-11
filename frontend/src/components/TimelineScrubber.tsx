@@ -230,11 +230,8 @@ export default function TimelineScrubber({
 
   return (
     <div className="glass-panel rounded-xl px-4 py-3">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <span className="text-xs font-medium text-on-surface-variant">
-            Graph mode
-          </span>
           <div className="flex overflow-hidden rounded-lg border border-primary/20">
             <button
               type="button"
@@ -263,7 +260,11 @@ export default function TimelineScrubber({
           </div>
         </div>
 
-        {mode === 'replay' && (
+        {mode === 'live' ? (
+          <p className="text-xs text-on-surface-variant">
+            Replay steps back through the last {REPLAY_WINDOW_MS / 60000} minutes.
+          </p>
+        ) : (
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -293,13 +294,13 @@ export default function TimelineScrubber({
         )}
       </div>
 
-      {mode === 'replay' ? (
+      {mode === 'replay' && (
         <>
-          <p className="mb-2 text-center text-xs tabular-nums text-on-surface">
+          <p className="mb-2 mt-3 text-center text-xs tabular-nums text-on-surface">
             {formatTimelineTimestamp(displayEndMs)}
             {isLoading && (
               <span className="ml-2 text-on-surface-variant">
-                Loading snapshot…
+                Loading…
               </span>
             )}
           </p>
@@ -309,12 +310,14 @@ export default function TimelineScrubber({
               <div
                 className="absolute left-1 top-1/2 h-1.5 -translate-y-1/2 rounded-l-full bg-outline-variant/80"
                 style={{ width: `${boundaryProgress}%` }}
-                title="No transaction data before this point"
+                title="No payments before this point"
               />
             )}
 
             <input
               type="range"
+              aria-label="Replay time"
+              aria-valuetext={formatTimelineTimestamp(displayEndMs)}
               min={0}
               max={REPLAY_STEPS}
               step={1}
@@ -333,17 +336,11 @@ export default function TimelineScrubber({
                   ? formatTimelineTimestamp(earliestEndMs)
                   : `−${REPLAY_WINDOW_MS / 60000} min`}
               </span>
-              <span>30s steps · {REPLAY_STEP_MS / 1000}s each</span>
+              <span>{REPLAY_STEP_MS / 1000}-second steps</span>
               <span>Now</span>
             </div>
           </div>
         </>
-      ) : (
-        <p className="text-xs text-on-surface-variant">
-          Live mode — graph updates in real time from the WebSocket feed.
-          Switch to Replay to scrub through the last {REPLAY_WINDOW_MS / 60000}{' '}
-          minutes.
-        </p>
       )}
     </div>
   )

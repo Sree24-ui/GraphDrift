@@ -18,16 +18,18 @@ import MaterialIcon from '../components/MaterialIcon'
 import PeripheralStructuralBadge from '../components/PeripheralStructuralBadge'
 import RingQueue from '../components/RingQueue'
 import ShortcutHint from '../components/ShortcutHint'
-import RiskScorePill from '../components/RiskScorePill'
 import StatusBadge from '../components/StatusBadge'
 import TableSkeleton from '../components/TableSkeleton'
 import { useMotionTransition } from '../hooks/useMotionTransition'
 import { useQueueShortcuts } from '../hooks/useQueueShortcuts'
 import { useToast } from '../hooks/useToast'
 import {
+  actionButtonClass,
   canTransitionTo,
   datePresetToIso,
   getQuickActions,
+  STATUS_LABELS,
+  STATUS_OPTIONS,
   type DatePreset,
 } from '../utils/alertActions'
 import { formatPatternType, formatRelativeTime, isPeripheralStructural } from '../utils/format'
@@ -36,23 +38,6 @@ import {
   loadDefaultConfidenceFilter,
   loadDefaultStatusFilter,
 } from '../utils/settingsPreferences'
-
-const ALL_STATUSES: AlertStatus[] = [
-  'new',
-  'reviewing',
-  'confirmed',
-  'false_positive',
-  'auto_closed',
-]
-
-const STATUS_OPTIONS: { value: AlertStatus | 'all'; label: string }[] = [
-  { value: 'new', label: 'New' },
-  { value: 'reviewing', label: 'Reviewing' },
-  { value: 'confirmed', label: 'Confirmed' },
-  { value: 'false_positive', label: 'False Positive' },
-  { value: 'auto_closed', label: 'Auto-closed' },
-  { value: 'all', label: 'All' },
-]
 
 const CONFIDENCE_OPTIONS: { value: ConfidenceLevel | 'all'; label: string }[] = [
   { value: 'high', label: 'High' },
@@ -63,25 +48,12 @@ const CONFIDENCE_OPTIONS: { value: ConfidenceLevel | 'all'; label: string }[] = 
 
 const DATE_OPTIONS: { value: DatePreset; label: string }[] = [
   { value: '1h', label: 'Last hour' },
-  { value: '24h', label: 'Last 24h' },
+  { value: '24h', label: 'Last 24 hours' },
   { value: '7d', label: 'Last 7 days' },
-  { value: 'all', label: 'All' },
+  { value: 'all', label: 'Any time' },
 ]
 
 const PAGE_SIZE = 25
-
-function actionButtonClass(variant: 'primary' | 'danger' | 'neutral'): string {
-  const base =
-    'rounded-lg border px-3 py-1.5 text-xs font-medium transition-all disabled:cursor-not-allowed disabled:opacity-40'
-  switch (variant) {
-    case 'primary':
-      return `${base} border-primary/20 bg-primary/10 text-primary hover:bg-primary/20 hover:shadow-[0_0_15px_rgba(125,211,252,0.15)]`
-    case 'danger':
-      return `${base} border-error/40 bg-error/10 text-error hover:bg-error/20`
-    default:
-      return `${base} border-primary/10 text-on-surface hover:border-primary/30 hover:text-primary`
-  }
-}
 
 function filterChipClass(active: boolean): string {
   return ['filter-chip', active ? 'filter-chip-active' : 'filter-chip-inactive'].join(
@@ -178,9 +150,6 @@ function AlertRowDetail({
     <div className="space-y-4 border-t border-primary/10 bg-surface/40 px-4 py-4">
       <div className="grid gap-4 lg:grid-cols-2">
         <div>
-          <p className="mb-2 text-[10px] font-medium uppercase tracking-wide text-on-surface-variant">
-            Explainability
-          </p>
           <AlertExplainability
             alertId={alert.id}
             emptyMessage="Loading explanation..."
@@ -200,11 +169,11 @@ function AlertRowDetail({
         <div className="space-y-3">
           {detail?.escalation_history && detail.escalation_history.length > 0 && (
             <div className="rounded border border-amber-soft/30 bg-amber-soft/5 px-3 py-2 text-xs text-amber-soft">
-              <p className="font-medium">Escalation history</p>
+              <p className="font-medium">How the risk rose</p>
               <ul className="mt-1 space-y-1 text-[11px] text-amber-soft/80">
                 {detail.escalation_history.map((entry, index) => (
                   <li key={`${entry.escalated_at}-${index}`}>
-                    {formatRelativeTime(entry.escalated_at)} — score{' '}
+                    {formatRelativeTime(entry.escalated_at)} · score{' '}
                     {entry.previous_risk_score?.toFixed(2) ?? '?'} →{' '}
                     {entry.new_risk_score.toFixed(2)} · confidence{' '}
                     {entry.previous_confidence ?? '?'} → {entry.new_confidence}
@@ -217,9 +186,9 @@ function AlertRowDetail({
           <div>
             <label
               htmlFor={`notes-${alert.id}`}
-              className="mb-1 block text-[10px] font-medium uppercase tracking-wide text-on-surface-variant"
+              className="mb-1 block text-xs font-medium text-on-surface"
             >
-              Analyst notes
+              Your notes
             </label>
             <textarea
               id={`notes-${alert.id}`}
@@ -229,7 +198,7 @@ function AlertRowDetail({
                 setNotesDirty(true)
               }}
               rows={3}
-              placeholder="Add investigation notes..."
+              placeholder="What did you find?"
               className="w-full resize-y rounded border border-primary/10 bg-surface px-3 py-2 text-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary/40 focus:outline-none"
             />
             {notesError && (
@@ -239,7 +208,7 @@ function AlertRowDetail({
               type="button"
               onClick={handleSaveNotes}
               disabled={!notesDirty || savingNotes}
-              className="mt-2 rounded border border-teal-muted/50 px-3 py-1 text-xs font-medium text-teal-accent hover:bg-primary/10 disabled:cursor-not-allowed disabled:opacity-40"
+              className={`mt-2 ${actionButtonClass('primary')}`}
             >
               {savingNotes ? 'Saving...' : 'Save notes'}
             </button>
@@ -282,7 +251,6 @@ export default function AlertQueue() {
 
   const [items, setItems] = useState<Alert[]>([])
   const [total, setTotal] = useState(0)
-  const [totalPages, setTotalPages] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -307,7 +275,7 @@ export default function AlertQueue() {
 
     const hasAll = statusFilter.has('all')
     if (!hasAll && statusFilter.size > 0) {
-      params.statuses = ALL_STATUSES.filter((s) => statusFilter.has(s))
+      params.statuses = [...statusFilter] as AlertStatus[]
     }
 
     if (confidenceFilter !== 'all') {
@@ -329,13 +297,11 @@ export default function AlertQueue() {
       const response = await getAlerts(queryParams)
       setItems(response.items)
       setTotal(response.pagination.total)
-      setTotalPages(response.pagination.total_pages)
       setSelectedIds(new Set())
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load alerts')
       setItems([])
       setTotal(0)
-      setTotalPages(0)
     } finally {
       setLoading(false)
     }
@@ -408,7 +374,7 @@ export default function AlertQueue() {
       return
     }
     if (!canTransitionTo(current.status, newStatus)) {
-      toast(`This alert is already ${current.status.replace('_', ' ')}`, 'error')
+      toast(`This alert is already ${STATUS_LABELS[current.status].toLowerCase()}`, 'error')
       return
     }
 
@@ -428,7 +394,7 @@ export default function AlertQueue() {
       })
 
       toast(
-        `${current.account.account_id} marked ${updated.status.replace('_', ' ')}`,
+        `${current.account.account_id} marked ${STATUS_LABELS[updated.status].toLowerCase()}`,
       )
 
       if (
@@ -490,7 +456,7 @@ export default function AlertQueue() {
 
     if (failedIds.length > 0) {
       toast(
-        `Failed to update ${failedIds.length} alert(s). Changes were rolled back.`,
+        `Could not update ${failedIds.length}. They were left as they were.`,
         'error',
       )
     }
@@ -510,7 +476,7 @@ export default function AlertQueue() {
 
     const succeeded = eligible.length - failedIds.length
     if (succeeded > 0) {
-      toast(`${succeeded} alert(s) marked false positive`)
+      toast(`${succeeded} marked false alarm`)
     }
 
     setSelectedIds(new Set())
@@ -551,20 +517,6 @@ export default function AlertQueue() {
     return sortDir === 'desc' ? ' ↓' : ' ↑'
   }
 
-  const showingNeedsAttention =
-    !statusFilter.has('all') &&
-    statusFilter.has('new') &&
-    statusFilter.has('reviewing') &&
-    statusFilter.size === 2
-
-  const criticalCount = useMemo(
-    () =>
-      items.filter(
-        (a) => a.confidence === 'high' && (a.status === 'new' || a.status === 'reviewing'),
-      ).length,
-    [items],
-  )
-
   const handleShortcutAction = useCallback(
     (rowId: string, action: AlertStatus) =>
       handleStatusChange(Number(rowId), action),
@@ -588,33 +540,20 @@ export default function AlertQueue() {
     )
   }, [items, searchQuery])
 
+  // Both views page through the same way; only the count differs.
+  const shownTotal = viewMode === 'ring' ? ringTotal : loading ? null : total
+  const totalPages = Math.ceil((shownTotal ?? 0) / PAGE_SIZE)
+
   return (
-    <div className="flex h-full flex-col gap-4 overflow-hidden">
-      <header className="glass-panel sticky top-0 z-20 flex flex-wrap items-center justify-between gap-4 rounded-xl px-4 py-3 md:px-6">
-        <div className="flex flex-wrap items-center gap-4">
-          <div>
-            <h1 className="font-headline text-lg font-bold tracking-wide text-primary">
-              Alert Queue
-            </h1>
-            <p className="text-xs text-on-surface-variant">
-              {viewMode === 'ring'
-                ? loading && ringTotal === null
-                  ? 'Loading rings…'
-                  : `${(ringTotal ?? 0).toLocaleString()} ring${(ringTotal ?? 0) === 1 ? '' : 's'} matching filters`
-                : loading
-                  ? 'Loading alerts…'
-                  : `${total.toLocaleString()} alert${total === 1 ? '' : 's'} matching filters`}
-              {showingNeedsAttention && !loading && (
-                <span className="text-primary"> · needs-attention view</span>
-              )}
-            </p>
-          </div>
-          {criticalCount > 0 && (
-            <div className="flex items-center gap-1 rounded-full bg-primary/10 px-3 py-1 text-xs font-medium text-primary">
-              <span className="h-2 w-2 animate-pulse rounded-full bg-error" />
-              {criticalCount} Critical
-            </div>
-          )}
+    <div className="flex flex-col gap-4">
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="page-title">Alert Queue</h1>
+          <p className="page-subtitle">
+            {shownTotal === null
+              ? 'Loading…'
+              : `${shownTotal.toLocaleString()} ${viewMode === 'ring' ? 'suspected ring' : 'alert'}${shownTotal === 1 ? '' : 's'}. Confirm the fraud, dismiss the false alarms.`}
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
@@ -632,7 +571,7 @@ export default function AlertQueue() {
                   : 'text-on-surface-variant hover:text-on-surface',
               ].join(' ')}
             >
-              By Account
+              By account
             </button>
             <button
               type="button"
@@ -647,30 +586,17 @@ export default function AlertQueue() {
                   : 'text-on-surface-variant hover:text-on-surface',
               ].join(' ')}
             >
-              By Ring
+              By ring
             </button>
           </div>
-          <div className="relative hidden md:block">
-            <MaterialIcon
-              name="search"
-              size={16}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant"
-            />
+          {viewMode === 'account' && (
             <input
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search alerts…"
-              className="glass-panel w-64 rounded-full border-primary/10 bg-surface/50 py-1.5 pl-9 pr-4 text-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary/30 focus:outline-none focus:ring-1 focus:ring-primary/30"
-            />
-          </div>
-
-          {/* The ring view renders its own, wired to its own key handler. */}
-          {viewMode === 'account' && (
-            <ShortcutHint
-              open={helpOpen}
-              onOpenChange={setHelpOpen}
-              label="Alert queue"
+              placeholder="Find an account on this page"
+              aria-label="Find an account on this page"
+              className="w-60 rounded-lg border border-primary/15 bg-surface/50 px-3 py-1.5 text-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary/40"
             />
           )}
 
@@ -683,15 +609,15 @@ export default function AlertQueue() {
             >
               {bulkBusy
                 ? 'Updating…'
-                : `Mark ${selectedIds.size} False Positive`}
+                : `Mark ${selectedIds.size} false alarm`}
             </button>
           )}
         </div>
       </header>
 
-      <div className="glass-panel flex flex-wrap items-center gap-3 rounded-xl p-3">
+      <div className="glass-panel flex flex-wrap items-center gap-x-6 gap-y-2 rounded-xl px-4 py-3">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="mr-1 text-[10px] font-semibold uppercase tracking-wide text-on-surface-variant">
+          <span className="mr-1 text-xs text-on-surface-variant">
             Status
           </span>
           {STATUS_OPTIONS.map((opt) => (
@@ -706,11 +632,9 @@ export default function AlertQueue() {
           ))}
         </div>
 
-        <div className="h-4 w-px bg-primary/10" />
-
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="mr-1 text-[10px] font-semibold uppercase tracking-wide text-on-surface-variant">
-            Confidence
+          <span className="mr-1 text-xs text-on-surface-variant">
+            Risk
           </span>
           {CONFIDENCE_OPTIONS.map((opt) => (
             <button
@@ -727,11 +651,9 @@ export default function AlertQueue() {
           ))}
         </div>
 
-        <div className="h-4 w-px bg-primary/10" />
-
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="mr-1 text-[10px] font-semibold uppercase tracking-wide text-on-surface-variant">
-            Detected
+          <span className="mr-1 text-xs text-on-surface-variant">
+            When
           </span>
           {DATE_OPTIONS.map((opt) => (
             <button
@@ -751,9 +673,9 @@ export default function AlertQueue() {
         <button
           type="button"
           onClick={clearFilters}
-          className="ml-auto text-xs text-on-surface-variant hover:text-on-surface"
+          className="text-xs text-on-surface-variant underline underline-offset-2 hover:text-on-surface"
         >
-          Clear filters
+          Reset filters
         </button>
       </div>
 
@@ -761,25 +683,28 @@ export default function AlertQueue() {
         <ErrorBanner message={error} onRetry={fetchAlerts} />
       )}
 
-      <div className="glass-panel min-h-[320px] flex-1 overflow-hidden rounded-xl shadow-[0_0_40px_rgba(125,211,252,0.03)]">
+      <div className="glass-panel min-h-[320px] overflow-hidden rounded-xl">
         {viewMode === 'ring' ? (
           <RingQueue queryParams={queryParams} onTotalChange={setRingTotal} />
         ) : loading ? (
           <TableSkeleton rows={8} columns={7} />
         ) : visibleItems.length === 0 && !error ? (
           <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
-            <p className="text-lg font-medium text-on-surface">All caught up</p>
+            <p className="text-lg font-medium text-on-surface">Nothing here</p>
             <p className="mt-2 max-w-sm text-sm text-on-surface-variant">
-              No alerts match your current filters. Try widening the status or
-              date range, or check back after the next detection cycle.
+              {searchQuery
+                ? 'No account on this page matches your search.'
+                : 'No alerts match these filters. Try a wider one.'}
             </p>
           </div>
         ) : (
+          <>
+          <ShortcutHint open={helpOpen} onOpenChange={setHelpOpen} />
           <div className="overflow-x-auto" ref={tableRef}>
-            <table className="w-full min-w-[900px] text-left text-sm">
+            <table className="w-full min-w-[860px] text-left text-sm">
               <thead>
                 <tr className="data-table-head">
-                  <th className="w-10 px-6 py-4">
+                  <th className="w-10 px-4 py-3">
                     <input
                       type="checkbox"
                       checked={allOnPageSelected}
@@ -788,8 +713,8 @@ export default function AlertQueue() {
                       className="rounded border-primary/20 bg-surface"
                     />
                   </th>
-                  <th className="px-6 py-4 font-medium">Account</th>
-                  <th className="px-6 py-4 font-medium">
+                  <th className="px-3 py-3 font-medium">Account</th>
+                  <th className="px-3 py-3 font-medium">
                     <button
                       type="button"
                       onClick={() => toggleSort('risk_score')}
@@ -798,9 +723,8 @@ export default function AlertQueue() {
                       Risk{sortIndicator('risk_score')}
                     </button>
                   </th>
-                  <th className="px-6 py-4 font-medium">Confidence</th>
-                  <th className="px-6 py-4 font-medium">Pattern</th>
-                  <th className="px-6 py-4 font-medium">
+                  <th className="px-3 py-3 font-medium">What happened</th>
+                  <th className="px-3 py-3 font-medium">
                     <button
                       type="button"
                       onClick={() => toggleSort('detected_at')}
@@ -809,9 +733,9 @@ export default function AlertQueue() {
                       Detected{sortIndicator('detected_at')}
                     </button>
                   </th>
-                  <th className="px-6 py-4 font-medium">Status</th>
-                  <th className="px-6 py-4 font-medium">Reviewed by</th>
-                  <th className="sticky right-0 z-10 bg-surface shadow-[-10px_0_12px_-10px_rgba(0,0,0,0.7)] px-6 py-4 text-right font-medium">Actions</th>
+                  <th className="px-3 py-3 font-medium">Status</th>
+                  <th className="hidden px-3 py-3 font-medium min-[1400px]:table-cell">Reviewed by</th>
+                  <th className="bg-surface md:sticky md:right-0 md:z-10 md:shadow-[-10px_0_12px_-10px_rgba(0,0,0,0.7)] px-3 py-3 text-right font-medium">Decision</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-primary/5">
@@ -853,7 +777,7 @@ export default function AlertQueue() {
                         ].join(' ')}
                       >
                         <td
-                          className="px-3 py-3"
+                          className="px-4 py-3"
                           onClick={(e) => e.stopPropagation()}
                           onKeyDown={(e) => e.stopPropagation()}
                         >
@@ -893,35 +817,28 @@ export default function AlertQueue() {
                               {alert.account.account_id}
                             </Link>
                             {alert.is_escalated && (
-                              <span className="shrink-0 rounded border border-amber-soft/40 bg-amber-soft/10 px-1 py-0.5 text-[9px] font-medium uppercase tracking-wide text-amber-soft">
-                                ↑ escalated
+                              <span className="shrink-0 rounded-full border border-tertiary/40 bg-tertiary/10 px-2 py-0.5 text-[11px] font-semibold text-tertiary">
+                                Risk rose
                               </span>
                             )}
                           </div>
                         </td>
 
-                        <td className="px-6 py-4 text-on-surface">
-                          <RiskScorePill
-                            score={alert.risk_score}
-                            confidence={alert.confidence}
-                            compact
-                          />
-                        </td>
-
-                        <td className="px-3 py-3">
-                          <div className="flex flex-wrap items-center gap-1.5">
+                        <td className="px-3 py-3 text-on-surface">
+                          <div className="flex items-center gap-2">
                             <ConfidenceBadge confidence={alert.confidence} />
+                            <span className="tabular-nums">{alert.risk_score.toFixed(2)}</span>
                             {isPeripheralStructural(alert.pattern_type) && (
-                              <PeripheralStructuralBadge compact />
+                              <PeripheralStructuralBadge />
                             )}
                           </div>
                         </td>
 
-                        <td className="max-w-[160px] truncate px-3 py-3 text-on-surface-variant">
+                        <td className="whitespace-nowrap px-3 py-3 text-on-surface-variant">
                           {formatPatternType(alert.pattern_type)}
                         </td>
 
-                        <td className="px-3 py-3 text-on-surface-variant">
+                        <td className="whitespace-nowrap px-3 py-3 text-on-surface-variant">
                           {formatRelativeTime(alert.detected_at)}
                         </td>
 
@@ -929,16 +846,16 @@ export default function AlertQueue() {
                           <StatusBadge status={alert.status} />
                         </td>
 
-                        <td className="px-3 py-3 text-xs text-on-surface-variant">
+                        <td className="hidden px-3 py-3 text-xs text-on-surface-variant min-[1400px]:table-cell">
                           {alert.reviewed_by_username ?? '—'}
                         </td>
 
                         <td
-                          className="sticky right-0 z-10 bg-surface shadow-[-10px_0_12px_-10px_rgba(0,0,0,0.7)] px-3 py-3"
+                          className="bg-surface md:sticky md:right-0 md:z-10 md:shadow-[-10px_0_12px_-10px_rgba(0,0,0,0.7)] px-3 py-3"
                           onClick={(e) => e.stopPropagation()}
                           onKeyDown={(e) => e.stopPropagation()}
                         >
-                          <div className="flex flex-wrap gap-1.5">
+                          <div className="flex flex-col items-stretch justify-end gap-1.5 lg:flex-row">
                             {quickActions.map((action) => (
                               <button
                                 key={action.target}
@@ -962,7 +879,7 @@ export default function AlertQueue() {
                             className="border-b border-primary/5"
                             id={`alert-detail-${alert.id}`}
                           >
-                            <td colSpan={9} className="p-0">
+                            <td colSpan={8} className="p-0">
                               <m.div
                                 initial={{ height: 0 }}
                                 animate={{ height: 'auto' }}
@@ -987,13 +904,15 @@ export default function AlertQueue() {
               </tbody>
             </table>
           </div>
+          </>
         )}
 
-        {viewMode === 'account' && totalPages > 1 && !loading && (
+        {totalPages > 1 && (
           <div className="flex items-center justify-between border-t border-primary/10 bg-surface/20 px-6 py-4 text-xs text-on-surface-variant">
             <span>
               Showing {(page - 1) * PAGE_SIZE + 1} to{' '}
-              {Math.min(page * PAGE_SIZE, total)} of {total} alerts
+              {Math.min(page * PAGE_SIZE, shownTotal ?? 0)} of{' '}
+              {shownTotal?.toLocaleString()}
             </span>
             <div className="flex gap-2">
               <button
