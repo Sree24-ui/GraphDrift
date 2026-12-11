@@ -46,6 +46,28 @@ test.describe('with prefers-reduced-motion: reduce', () => {
   })
 })
 
+test.describe('the 3D replay', () => {
+  for (const reducedMotion of ['reduce', 'no-preference'] as const) {
+    test(`with reducedMotion: ${reducedMotion}`, async ({ browser }) => {
+      const page = await (await browser.newContext({ reducedMotion })).newPage()
+      await signIn(page)
+      await page.goto('/lab')
+      await page.getByRole('button', { name: /^Busy shop/ }).click()
+      const position = page.getByRole('slider', { name: 'Position in replay' })
+      await expect(position).toBeVisible()
+      if (reducedMotion === 'reduce') {
+        // A finished still that waits for the person to press Replay.
+        await expect(position).toHaveValue('100')
+        await expect(page.getByRole('button', { name: 'Replay' })).toBeVisible()
+      } else {
+        expect(Number(await position.inputValue())).toBeLessThan(100)
+        await expect(position).toHaveValue('100')
+      }
+      await page.context().close()
+    })
+  }
+})
+
 test.describe('with motion allowed', () => {
   test.use({ reducedMotion: 'no-preference' })
 

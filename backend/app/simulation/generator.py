@@ -291,7 +291,7 @@ def generate_offline_trace(
     db: Session,
     *,
     n_steps: int,
-    seed: int,
+    seed: int | None,
     start_time: datetime,
     interval_seconds: float = SIMULATION_INTERVAL_SECONDS,
     catchup: str = "none",

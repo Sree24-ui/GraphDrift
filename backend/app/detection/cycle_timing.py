@@ -19,6 +19,7 @@ PHASES = (
     "layer2",
     "fusion_merge",
     "peripheral",
+    "burst",
     "persist",
     "persist_explain",
     "persist_history",

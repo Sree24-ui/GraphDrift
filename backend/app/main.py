@@ -8,7 +8,7 @@ from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 from slowapi import _rate_limit_exceeded_handler
 
-from app.api import accounts, alerts, auth, graph, reports, rings, settings, websocket
+from app.api import accounts, alerts, auth, graph, lab, reports, rings, settings, websocket
 from app.api.websocket import (
     DETECTION_CYCLE_INTERVAL_SECONDS,
     METRICS_BROADCAST_INTERVAL_SECONDS,
@@ -26,6 +26,7 @@ from app.detection.fusion import run_detection_cycle
 from app.logging_config import configure_logging
 from app.models import User
 from app.rate_limit import limiter
+from app.simulation.backfill import backfill_history
 from app.simulation.generator import run_simulation
 
 configure_logging()
@@ -97,6 +98,21 @@ async def _run_metrics_loop() -> None:
             continue
 
 
+async def _run_live() -> None:
+    # In a thread so /health answers straight away; the loops wait for it so
+    # they never read or write a half-built history.
+    try:
+        await asyncio.to_thread(backfill_history)
+    except Exception as exc:
+        logger.exception(
+            "history_backfill_failed",
+            extra={"event": "history_backfill_failed", "error": str(exc)},
+        )
+    await asyncio.gather(
+        _consume_simulation(), _run_detection_loop(), _run_metrics_loop()
+    )
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
@@ -116,17 +132,13 @@ async def lifespan(app: FastAPI):
                 )
         finally:
             db.close()
-    simulation_task = asyncio.create_task(_consume_simulation())
-    detection_task = asyncio.create_task(_run_detection_loop())
-    metrics_task = asyncio.create_task(_run_metrics_loop())
+    live_task = asyncio.create_task(_run_live())
     yield
-    for task in (simulation_task, detection_task, metrics_task):
-        task.cancel()
-    for task in (simulation_task, detection_task, metrics_task):
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
+    live_task.cancel()
+    try:
+        await live_task
+    except asyncio.CancelledError:
+        pass
 
 
 # The schema names every route, its payload shape and the auth endpoints, so
@@ -149,6 +161,7 @@ app.include_router(rings.router)
 app.include_router(accounts.router)
 app.include_router(reports.router)
 app.include_router(settings.router)
+app.include_router(lab.router)
 app.include_router(websocket.router)
 app.include_router(auth.router)
 

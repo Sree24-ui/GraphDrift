@@ -6,7 +6,7 @@ import {
   getHealthStatus,
   getSettings,
   patchSettings,
-  liveFeedUrl,
+  openLiveFeed,
 } from '../api/client'
 import type { AlertStatus, AppSettings, ConfidenceLevel } from '../api/types'
 import { useAuth } from '../auth/useAuth'
@@ -21,9 +21,11 @@ import {
   saveDefaultStatusFilter,
 } from '../utils/settingsPreferences'
 import {
+  BURST_MAX_EXPECTED_FALSE_ALARMS,
   CALIBRATION_STEP_PERCENT_POINTS,
   DEFAULT_ALERT_TOP_PERCENT,
   DEFAULT_ALERT_TOP_PERCENTILE,
+  ENABLE_BURST_SCAN,
   MANUAL_ALERT_TOP_PERCENT_MAX,
   MANUAL_ALERT_TOP_PERCENT_MIN,
 } from '../knobs'
@@ -155,7 +157,7 @@ export default function Settings() {
   }, [])
 
   useEffect(() => {
-    const ws = new WebSocket(liveFeedUrl())
+    const ws = openLiveFeed()
     setWsStatus('connecting')
     ws.onopen = () => setWsStatus('connected')
     ws.onclose = () => setWsStatus('disconnected')
@@ -244,7 +246,7 @@ export default function Settings() {
 
       {error && <ErrorBanner message={error} onRetry={fetchSettings} />}
 
-      {!isAdmin && (
+      {!isAdmin && !ENABLE_BURST_SCAN && (
         <div className="rounded-xl border border-amber-soft/30 bg-amber-soft/10 px-4 py-3 text-sm text-amber-soft">
           <span className="font-semibold">Admin only:</span> detection sensitivity and auto-calibration controls are read-only for analysts.
         </div>
@@ -257,7 +259,22 @@ export default function Settings() {
             Detection Sensitivity
           </h2>
 
-        {loading ? (
+        {ENABLE_BURST_SCAN ? (
+          <div className="max-w-prose space-y-3 text-sm text-on-surface-variant">
+            <p>
+              An account is flagged when a run of payments through it would happen by chance
+              in fewer than{' '}
+              <span className="tabular-nums text-on-surface">
+                one in {Math.round(1 / BURST_MAX_EXPECTED_FALSE_ALARMS)}
+              </span>{' '}
+              full scans. No fixed share of accounts is flagged, so quiet traffic can raise no alerts at all.
+            </p>
+            <p>
+              The limit is set in <code>shared/detection_knobs.json</code>, so the detector and
+              this page always agree.
+            </p>
+          </div>
+        ) : loading ? (
           <LoadingSpinner size="sm" label="Loading settings…" className="mt-6 py-8" />
         ) : (
           <div className="mt-4 space-y-4">
@@ -348,6 +365,8 @@ export default function Settings() {
           </div>
         </section>
 
+        {/* Auto-calibration tunes the top-share cutoff, which the burst scan does not use. */}
+        {!ENABLE_BURST_SCAN && (
         <section className={`${sectionClass(true)} lg:col-span-3`}>
           <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
             <h2 className="flex items-center gap-3 text-xl font-semibold text-on-surface">
@@ -456,6 +475,7 @@ export default function Settings() {
             </p>
           )}
         </section>
+        )}
 
         <section className={`${sectionClass()} lg:col-span-3`}>
           <h2 className="mb-6 flex items-center gap-3 text-xl font-semibold text-on-surface">

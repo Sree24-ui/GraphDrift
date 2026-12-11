@@ -46,7 +46,8 @@ FEATURE_NAMES: list[str] = [f"z_{name}" for name in SCORING_FEATURE_NAMES] + [
     "ring_risk_score",
     "hub_concentration",
 ]
-PERIPHERAL_PATTERN = "peripheral_structural"
+# Alerts with no Layer 1 feature vector of their own to learn from.
+UNSCORED_PATTERNS = ("peripheral_structural", "ring_sender", "ring_receiver")
 CV_SPLITS = 5
 CV_REPEATS = 5
 SIGNIFICANCE = 0.05
@@ -108,7 +109,7 @@ def _matrix(rows: list[list[float]]) -> np.ndarray:
 def _judged_fusion_alerts():
     return select(Alert).where(
         Alert.status.in_(JUDGED_STATUSES),
-        Alert.pattern_type != PERIPHERAL_PATTERN,
+        Alert.pattern_type.not_in(UNSCORED_PATTERNS),
     )
 
 

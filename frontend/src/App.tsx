@@ -16,6 +16,7 @@ import Login from './pages/Login'
 const LiveMonitor = lazy(() => import('./pages/LiveMonitor'))
 const AlertQueue = lazy(() => import('./pages/AlertQueue'))
 const AccountDetail = lazy(() => import('./pages/AccountDetail'))
+const AttackLab = lazy(() => import('./pages/AttackLab'))
 const Reports = lazy(() => import('./pages/Reports'))
 const Settings = lazy(() => import('./pages/Settings'))
 
@@ -48,6 +49,7 @@ export default function App() {
                 <Route index element={<LiveMonitor />} />
                 <Route path="alerts" element={<AlertQueue />} />
                 <Route path="accounts/:accountId" element={<AccountDetail />} />
+                <Route path="lab" element={<AttackLab />} />
                 <Route path="reports" element={<Reports />} />
                 <Route path="settings" element={<Settings />} />
                 <Route path="*" element={<Navigate to="/" replace />} />

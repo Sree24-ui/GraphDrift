@@ -13,6 +13,8 @@ import type {
   GetAlertsParams,
   GetRingsParams,
   GraphSnapshot,
+  LabRun,
+  LabScenario,
   ReportPeriod,
   ReportSummary,
   RingBulkUpdateResponse,
@@ -72,13 +74,15 @@ export function clearStoredToken(): void {
   sessionStorage.removeItem(TOKEN_KEY)
 }
 
-// The WebSocket handshake cannot carry an Authorization header, so the session
-// token travels as a query parameter and is validated like the REST bearer.
-// Every live-feed connection must be built here so none can omit the token.
-export function liveFeedUrl(): string {
+// A browser cannot set headers on a WebSocket handshake, so the session token
+// is offered as a subprotocol. It must not go in the URL: URLs get logged.
+// Every live-feed connection must be opened here so none can omit the token.
+export function openLiveFeed(): WebSocket {
   const token = getStoredToken()
-  const base = `${WS_BASE_URL}/ws/live-feed`
-  return token ? `${base}?token=${encodeURIComponent(token)}` : base
+  return new WebSocket(
+    `${WS_BASE_URL}/ws/live-feed`,
+    token ? ['bearer', token] : undefined,
+  )
 }
 
 api.interceptors.request.use((config) => {
@@ -184,6 +188,14 @@ export async function patchRing(
     body,
   )
   return data
+}
+
+export async function getLabScenarios(): Promise<LabScenario[]> {
+  return (await api.get<LabScenario[]>('/api/lab/scenarios')).data
+}
+
+export async function runLabScenario(scenario: string): Promise<LabRun> {
+  return (await api.post<LabRun>('/api/lab/run', { scenario })).data
 }
 
 export async function getGraphCurrent(): Promise<GraphSnapshot> {

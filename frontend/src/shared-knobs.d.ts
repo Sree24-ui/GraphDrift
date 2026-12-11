@@ -51,6 +51,8 @@ declare module '../../shared/detection_knobs.json' {
     calibration_consecutive_side_required: number
     cycles_per_calibration: number
     replay_step_seconds: number
+    enable_burst_scan: boolean
+    burst_max_expected_false_alarms: number
   }
   export default knobs
 }

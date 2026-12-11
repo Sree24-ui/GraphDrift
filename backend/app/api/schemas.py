@@ -137,6 +137,8 @@ class RingExplanation(BaseModel):
     detection_window: int | None = None
     core_account_ids: list[str] = Field(default_factory=list)
     peripheral_account_ids: list[str] = Field(default_factory=list)
+    # The alert holding the ring's payment-by-payment replay, if it has one.
+    hub_alert_id: int | None = None
 
 
 class RingListItem(BaseModel):

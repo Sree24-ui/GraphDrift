@@ -262,6 +262,28 @@ export interface CalibrationStatus {
   alert_top_percentile: number
 }
 
+export type LabVerdict = 'caught' | 'missed' | 'left_alone' | 'false_alarm'
+
+export interface LabScenario {
+  key: string
+  label: string
+  story: string
+  is_fraud: boolean
+  minutes: number
+}
+
+export interface LabRun {
+  scenario: LabScenario
+  verdict: LabVerdict
+  hubs: string[]
+  members: string[]
+  flagged: string[]
+  reason: string | null
+  ring_id: string | null
+  detection_ms: number
+  payments: { at: string; sender: string; receiver: string; amount: number }[]
+}
+
 export interface SystemKnobs {
   window_minutes: number
   secondary_window_minutes: number
@@ -326,6 +348,7 @@ export interface RingExplanation {
   detection_window: number | null
   core_account_ids: string[]
   peripheral_account_ids: string[]
+  hub_alert_id: number | null
 }
 
 export interface RingListItem {

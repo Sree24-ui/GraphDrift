@@ -6,7 +6,6 @@ from datetime import datetime
 from fastapi import (
     APIRouter,
     Depends,
-    Query,
     WebSocket,
     WebSocketDisconnect,
     status,
@@ -21,13 +20,23 @@ from app.constants import (
 )
 from app.db import SessionLocal
 from app.detection.community import build_graph
-from app.detection.fusion import compute_fused_scores
+from app.detection.fusion import latest_fused_scores
 from app.models import Alert, Transaction
 from app.security import decode_access_token
 
 router = APIRouter(tags=["websocket"])
 
 _last_cycle_peak_fused_score: float = 0.0
+
+# Browsers cannot set headers on a WebSocket handshake, but they can offer
+# subprotocols. The client offers ["bearer", <token>]; in the URL the token
+# would be written to every access log along the way.
+BEARER_SUBPROTOCOL = "bearer"
+
+
+def _offered_token(websocket: WebSocket) -> str | None:
+    offered = websocket.scope.get("subprotocols") or []
+    return offered[1] if len(offered) == 2 and offered[0] == BEARER_SUBPROTOCOL else None
 
 
 def _iso_timestamp(value: datetime | None = None) -> str:
@@ -39,7 +48,7 @@ class ConnectionManager:
         self._connections: set[WebSocket] = set()
 
     async def connect(self, websocket: WebSocket) -> None:
-        await websocket.accept()
+        await websocket.accept(subprotocol=BEARER_SUBPROTOCOL)
         self._connections.add(websocket)
 
     def disconnect(self, websocket: WebSocket) -> None:
@@ -77,7 +86,7 @@ def set_last_cycle_peak_fused_score(score: float) -> None:
 def collect_live_metrics(db: Session) -> dict:
     as_of = datetime.now()
     graph = build_graph(db, as_of)
-    fused_results = compute_fused_scores(db, as_of)
+    fused_results = latest_fused_scores(db, as_of)
     current_peak = max(
         (float(row["fused_score"]) for row in fused_results),
         default=0.0,
@@ -171,13 +180,11 @@ def _session_expiry(token: str | None, db: Session) -> float | None:
 @router.websocket("/ws/live-feed")
 async def live_feed(
     websocket: WebSocket,
-    token: str | None = Query(default=None),
     db: Session = Depends(get_db),
 ) -> None:
-    # Browsers cannot set headers on a WebSocket handshake, so the same JWT the
-    # REST client sends as a bearer header arrives here as a query parameter.
-    # The check is blocking DB work, so keep it off the event loop.
-    expires_at = await asyncio.to_thread(_session_expiry, token, db)
+    # The same JWT the REST client sends as a bearer header. Checking it is
+    # blocking DB work, so keep it off the event loop.
+    expires_at = await asyncio.to_thread(_session_expiry, _offered_token(websocket), db)
     if expires_at is None:
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return

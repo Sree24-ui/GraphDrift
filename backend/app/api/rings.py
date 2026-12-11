@@ -48,7 +48,7 @@ def _hub_from_alerts(alerts: list[Alert]) -> str | None:
     for alert in sorted(alerts, key=lambda item: item.risk_score, reverse=True):
         breakdown = alert.feature_breakdown or {}
         layer2 = breakdown.get("layer2_detail") or {}
-        hub = layer2.get("hub_account_id")
+        hub = (breakdown.get("burst_detail") or layer2).get("hub_account_id")
         if hub:
             return str(hub)
         peripheral = breakdown.get("peripheral_detail") or {}
@@ -65,6 +65,12 @@ def _member_accounts_from_alerts(alerts: list[Alert]) -> set[str]:
     for alert in alerts:
         accounts.add(alert.account_id)
         breakdown = alert.feature_breakdown or {}
+        burst = breakdown.get("burst_detail")
+        if burst:
+            # The burst names its members exactly; the Louvain community around
+            # them also holds bystanders.
+            accounts.update(burst["senders"], burst["receivers"])
+            continue
         layer2 = breakdown.get("layer2_detail") or {}
         for member in layer2.get("member_accounts") or []:
             accounts.add(str(member))
@@ -108,6 +114,19 @@ def _merged_explanation(alerts: list[Alert], members: list[RingMember]) -> RingE
         if breakdown.get("detection_window") is not None:
             detection_window = int(breakdown["detection_window"])
             break
+    burst_alert = next(
+        (
+            alert
+            for alert in alerts
+            if (alert.feature_breakdown or {}).get("burst_detail", {}).get("role") == "hub"
+        ),
+        None,
+    )
+    reason = (
+        burst_alert.feature_breakdown["primary_reason"]
+        if burst_alert
+        else layer2.get("reason")
+    )
     core_ids = [m.account_id for m in members if m.role in {"hub", "core"}]
     peripheral_ids = [
         m.account_id for m in members if m.role in {"peripheral", "fan-in", "fan-out"}
@@ -115,9 +134,12 @@ def _merged_explanation(alerts: list[Alert], members: list[RingMember]) -> RingE
     return RingExplanation(
         hub_concentration=layer2.get("hub_concentration"),
         external_edge_ratio=layer2.get("external_edge_ratio"),
-        member_count=layer2.get("member_count") or len(members),
+        member_count=(
+            len(members) if burst_alert else layer2.get("member_count") or len(members)
+        ),
         ring_risk_score=layer2.get("ring_risk_score"),
-        reason=layer2.get("reason"),
+        reason=reason,
+        hub_alert_id=burst_alert.id if burst_alert else None,
         detection_window=detection_window,
         core_account_ids=core_ids,
         peripheral_account_ids=peripheral_ids,

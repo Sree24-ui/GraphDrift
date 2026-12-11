@@ -1,0 +1,9 @@
+{
+  "note": "Median seconds for one detection cycle, same database, same machine, 2026-12-11. mid_sem = enable_burst_scan off.",
+  "cycle_seconds": {
+    "500":  {"mid_sem": 0.337, "end_sem": 0.060},
+    "1000": {"mid_sem": 0.743, "end_sem": 0.097},
+    "2500": {"mid_sem": 1.843, "end_sem": 0.233},
+    "5000": {"mid_sem": 5.842, "end_sem": 0.551}
+  }
+}

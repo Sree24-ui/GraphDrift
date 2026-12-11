@@ -8,7 +8,7 @@ from app.api.deps import get_current_user, get_db
 from app.api.schemas import GraphEdgeSnapshot, GraphNodeSnapshot, GraphSnapshotResponse
 from app.detection.community import build_graph, build_graph_for_range
 from app.detection.features import WINDOW_MINUTES
-from app.detection.fusion import compute_fused_scores
+from app.detection.fusion import compute_fused_scores, latest_fused_scores
 
 router = APIRouter(
     prefix="/api/graph",
@@ -61,7 +61,7 @@ def get_current_graph(db: Session = Depends(get_db)) -> GraphSnapshotResponse:
     as_of = datetime.now()
     window_start = as_of - timedelta(minutes=WINDOW_MINUTES)
     graph = build_graph(db, as_of)
-    lookup = _fused_lookup(db, as_of)
+    lookup = {row["account_id"]: row for row in latest_fused_scores(db, as_of)}
     return _graph_to_snapshot(graph, lookup, window_start, as_of)
 
 

@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { getAlertDetail } from '../api/client'
 import type { AlertDetail } from '../api/types'
 import ErrorBanner from './ErrorBanner'
+import MaterialIcon from './MaterialIcon'
+import RingReplay from './RingReplay'
 
 interface Layer1Factor {
   feature: string
@@ -28,6 +30,19 @@ interface PeripheralDetail {
   out_degree: number
 }
 
+interface BurstDetail {
+  role: 'hub' | 'sender' | 'receiver'
+  hub_account_id: string
+  started_at: string
+  ended_at: string
+  amount_in: number
+  amount_out: number
+  senders: string[]
+  receivers: string[]
+  /** Stored on the hub's alert only. */
+  payments?: { at: string; incoming: boolean; account_id: string; amount: number }[]
+}
+
 interface AlertExplainabilityProps {
   alertId: number | null
   emptyMessage?: string
@@ -42,6 +57,7 @@ export default function AlertExplainability({
   const [detail, setDetail] = useState<AlertDetail | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [replayFor, setReplayFor] = useState<number | null>(null)
 
   const loadDetail = useCallback(() => {
     if (alertId === null) {
@@ -85,6 +101,22 @@ export default function AlertExplainability({
     }
     return loadDetail()
   }, [alertId, loadDetail])
+
+  const burst = (detail?.feature_breakdown?.burst_detail ?? null) as BurstDetail | null
+  const ring = useMemo(
+    () =>
+      burst?.payments && {
+        hubs: [burst.hub_account_id],
+        payments: burst.payments.map((p) => ({
+          at: Date.parse(p.at),
+          sender: p.incoming ? p.account_id : burst.hub_account_id,
+          receiver: p.incoming ? burst.hub_account_id : p.account_id,
+          amount: p.amount,
+        })),
+        flagged: [burst.hub_account_id, ...burst.senders, ...burst.receivers],
+      },
+    [burst],
+  )
 
   if (alertId === null) {
     return <p className={`text-xs text-on-surface-variant ${className}`}>{emptyMessage}</p>
@@ -136,7 +168,7 @@ export default function AlertExplainability({
         </p>
       )}
 
-      {typeof breakdown.detection_window === 'number' && (
+      {!burst && typeof breakdown.detection_window === 'number' && (
         <p className="text-[10px] font-medium uppercase tracking-wide text-on-surface-variant">
           Detection window: {breakdown.detection_window} minutes
           {(() => {
@@ -155,6 +187,20 @@ export default function AlertExplainability({
       {primaryReason && (
         <p className="text-xs leading-relaxed text-on-surface">{primaryReason}</p>
       )}
+
+      {ring &&
+        (replayFor === alertId ? (
+          <RingReplay key={alertId} {...ring} />
+        ) : (
+          <button
+            type="button"
+            onClick={() => setReplayFor(alertId)}
+            className="flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary hover:bg-primary/20"
+          >
+            <MaterialIcon name="view_in_ar" size={16} />
+            Replay in 3D
+          </button>
+        ))}
 
       {layer1.length > 0 && (
         <div className="space-y-2">

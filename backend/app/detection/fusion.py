@@ -9,6 +9,7 @@ layer's absolute score scale dominates the combined result.
 from __future__ import annotations
 
 import logging
+import threading
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -16,12 +17,14 @@ from typing import Literal
 
 import numpy as np
 from scipy.stats import rankdata
-from sqlalchemy import and_, inspect, or_, select, text
+from sqlalchemy import and_, func, insert, inspect, or_, select, text
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
 from app.constants import (
+    BURST_MEMBER_RISK_FACTOR,
     CONFIDENCE_STRONG_PERCENTILE,
+    ENABLE_BURST_SCAN,
     FUSION_GDI_WEIGHT,
     FUSION_RING_WEIGHT,
     GDI_MAX,
@@ -32,6 +35,7 @@ from app.constants import (
     WINDOW_MINUTES,
 )
 from app.detection import learned_signal
+from app.detection.burst import burst_risk_score, find_bursts
 from app.detection.community import get_ring_alerts
 from app.detection.features import extract_all_features
 from app.detection.lifecycle import auto_expire_stale_alerts
@@ -506,9 +510,19 @@ def build_explanation(
     }
 
 
+BURST_PATTERN_TYPES = {
+    "hub": "fan_in_fan_out",
+    "sender": "ring_sender",
+    "receiver": "ring_receiver",
+}
+
+
 def _determine_pattern_type(explanation: dict) -> str:
     if explanation.get("detection_method") == "peripheral_structural":
         return "peripheral_structural"
+    burst = explanation.get("burst_detail")
+    if burst:
+        return BURST_PATTERN_TYPES[burst["role"]]
     layer2 = explanation.get("layer2_detail")
     if layer2 and layer2.get("is_hub_account"):
         return "fan_in_fan_out"
@@ -555,6 +569,8 @@ def _apply_escalation(
     fused_score: float,
     explanation: dict,
     as_of: datetime,
+    *,
+    commit: bool = True,
 ) -> Alert:
     old_confidence = _alert_confidence(existing_alert)
     old_score = float(existing_alert.risk_score)
@@ -588,14 +604,18 @@ def _apply_escalation(
     db_pattern = _determine_pattern_type(explanation)
     existing_alert.pattern_type = db_pattern
 
-    _timed_commit(db)
-    db.refresh(existing_alert)
+    if commit:
+        _timed_commit(db)
+        db.refresh(existing_alert)
     return existing_alert
 
 
 def _hub_account_for_ring(
     explanation: dict, fused_result: dict | None = None
 ) -> str | None:
+    burst = explanation.get("burst_detail")
+    if burst:
+        return str(burst["hub_account_id"])
     layer2 = explanation.get("layer2_detail") or {}
     if layer2.get("hub_account_id"):
         return str(layer2["hub_account_id"])
@@ -744,14 +764,18 @@ def persist_score_history(
     fused_results: list[dict],
     as_of: datetime,
 ) -> None:
-    with phase("persist_history"):
-        for row in fused_results:
-            db.add(
-                AccountScoreHistory(
-                    account_id=row["account_id"],
-                    score=float(row["fused_score"]),
-                    recorded_at=as_of,
-                )
+    if fused_results:
+        with phase("persist_history"):
+            db.execute(
+                insert(AccountScoreHistory),
+                [
+                    {
+                        "account_id": row["account_id"],
+                        "score": float(row["fused_score"]),
+                        "recorded_at": as_of,
+                    }
+                    for row in fused_results
+                ],
             )
     _timed_commit(db)
 
@@ -771,6 +795,221 @@ def _bind_ring_ids(db: Session, fused_results: list[dict]) -> dict[str, str]:
     return cache
 
 
+# One cycle at a time: the background loop and the Attack Lab both run them, and
+# two at once would each see "no open alert yet" and file the same case twice.
+_cycle_lock = threading.Lock()
+
+# Layer 1 + 2 scores from the most recent cycle. The dashboard's metrics and
+# graph read these instead of re-running the detector on every refresh.
+_last_fused: list[dict] | None = None
+
+
+def latest_fused_scores(db: Session, as_of: datetime) -> list[dict]:
+    """The last cycle's scores, computing them only if no cycle has run yet."""
+    return _last_fused if _last_fused is not None else compute_fused_scores(db, as_of)
+
+
+def _odds_text(expected_false_alarms: float) -> str:
+    scans = 1.0 / max(expected_false_alarms, 1e-12)
+    return "fewer than one in a million" if scans > 1e6 else f"about one in {scans:,.0f}"
+
+
+def _burst_explanation(
+    account_id: str,
+    role: str,
+    burst: dict,
+    fused_row: dict | None,
+    db: Session,
+    as_of: datetime,
+) -> dict:
+    """Why this account is in this burst, plus its Layer 1/2 detail if scored."""
+    hub = burst["hub_account_id"]
+    n_in, n_out = len(burst["senders"]), len(burst["receivers"])
+    minutes = (burst["ended_at"] - burst["started_at"]).total_seconds() / 60.0
+    took = f"{minutes:.0f} min" if minutes >= 1.5 else f"{minutes * 60:.0f} s"
+    if role == "hub":
+        reason = (
+            f"{n_in} accounts paid in and {n_out} were paid out within {took}. "
+            f"By chance, {_odds_text(burst['expected_false_alarms'])} full scans "
+            "would show a run like this."
+        )
+    else:
+        verb = "Paid into" if role == "sender" else "Was paid by"
+        reason = (
+            f"{verb} suspected mule {hub} during its {took} burst "
+            f"({n_in} accounts in, {n_out} out)."
+        )
+
+    score = burst_risk_score(burst["expected_false_alarms"])
+    if role != "hub":
+        score *= BURST_MEMBER_RISK_FACTOR
+    base = (
+        build_explanation(account_id, fused_row, db, as_of)
+        if fused_row is not None
+        else {
+            "account_id": account_id,
+            "gdi_score": 0.0,
+            "gdi_percentile": 0.0,
+            "ring_risk_score": 0.0,
+            "ring_percentile": 0.0,
+            "community_id": None,
+            "layer1_breakdown": [],
+            "layer2_detail": None,
+        }
+    )
+    detail = {
+        "role": role,
+        "hub_account_id": hub,
+        "expected_false_alarms": burst["expected_false_alarms"],
+        "started_at": burst["started_at"].isoformat(),
+        "ended_at": burst["ended_at"].isoformat(),
+        "amount_in": burst["amount_in"],
+        "amount_out": burst["amount_out"],
+        "payment_count": len(burst["payments"]),
+        "senders": burst["senders"],
+        "receivers": burst["receivers"],
+    }
+    if role == "hub":
+        detail["payments"] = [
+            {**payment, "at": payment["at"].isoformat()} for payment in burst["payments"]
+        ]
+    return {
+        **base,
+        "detection_method": "burst_scan",
+        "fused_score": score,
+        "confidence": "high" if role == "hub" else "medium",
+        "primary_reason": reason,
+        "burst_detail": detail,
+    }
+
+
+def _upsert_burst_alert(
+    db: Session,
+    existing: Alert | None,
+    account_id: str,
+    explanation: dict,
+    as_of: datetime,
+) -> AlertActionResult | None:
+    """One open alert per account: create it, escalate it, or refresh its evidence.
+
+    Adds to the session without committing; the cycle commits once.
+    """
+    score, confidence = explanation["fused_score"], explanation["confidence"]
+    detail = explanation["burst_detail"]
+    if existing is None:
+        alert = Alert(
+            account_id=account_id,
+            risk_score=score,
+            confidence=confidence,
+            pattern_type=_determine_pattern_type(explanation),
+            detected_at=as_of,
+            updated_at=as_of,
+            status="new",
+            ring_id=_resolve_ring_id(explanation, db=db),
+            feature_breakdown={
+                **explanation,
+                "confidence_at_creation": confidence,
+                "escalation_history": [],
+            },
+        )
+        db.add(alert)
+        return AlertActionResult(alert=alert, action="CREATE")
+
+    known = (existing.feature_breakdown or {}).get("burst_detail")
+    if known and known["hub_account_id"] != detail["hub_account_id"]:
+        # Already filed under another ring; only becoming a hub itself moves it.
+        if detail["role"] != "hub" or known["role"] == "hub":
+            return None
+    if _should_escalate_alert(existing, score, confidence):
+        _apply_escalation(db, existing, score, explanation, as_of, commit=False)
+        return AlertActionResult(alert=existing, action="ESCALATE")
+    if not known or detail["payment_count"] > known["payment_count"]:
+        # The ring is still moving money: keep the evidence current quietly.
+        existing.feature_breakdown = {**(existing.feature_breakdown or {}), **explanation}
+        existing.risk_score = max(float(existing.risk_score), score)
+        existing.updated_at = as_of
+        _stamp_ring_id(existing, explanation, db=db)
+    return None
+
+
+def _run_burst_cycle(
+    db: Session, as_of: datetime
+) -> tuple[list[AlertActionResult], dict]:
+    """Detection cycle with Layer 3 on: an alert needs a burst, not a quota.
+
+    Layers 1 and 2 score every account (risk trend, graph colours, explanation)
+    but no longer flag a fixed share of them each cycle.
+    """
+    global _last_fused
+    with phase("persist"):
+        expired_count = auto_expire_stale_alerts(db, as_of)
+    fused = compute_fused_scores(db, as_of)
+    _last_fused = fused
+    with phase("persist"):
+        persist_score_history(db, fused, as_of)
+    with phase("burst"):
+        bursts = find_bursts(db, as_of)
+
+    actions: list[AlertActionResult] = []
+    with phase("persist"), phase("persist_alerts"):
+        fused_by_account = {row["account_id"]: row for row in fused}
+        # Hubs first, strongest first: an account is filed under its own ring
+        # before it is listed as a member of someone else's.
+        roles = [(burst["hub_account_id"], "hub", burst) for burst in bursts]
+        for burst in bursts:
+            roles += [(account, "sender", burst) for account in burst["senders"]]
+            roles += [(account, "receiver", burst) for account in burst["receivers"]]
+        involved = {account for account, _, _ in roles}
+        open_alerts = {
+            alert.account_id: alert
+            for alert in db.scalars(
+                select(Alert).where(
+                    Alert.status.in_(["new", "reviewing"]),
+                    Alert.account_id.in_(involved),
+                )
+            )
+        }
+        last_judged = dict(
+            db.execute(
+                select(
+                    Alert.account_id,
+                    func.max(func.coalesce(Alert.reviewed_at, Alert.detected_at)),
+                )
+                .where(Alert.account_id.in_(involved))
+                .group_by(Alert.account_id)
+            ).all()
+        )
+        seen: set[str] = set()
+        for account_id, role, burst in roles:
+            if account_id in seen:
+                continue
+            seen.add(account_id)
+            existing = open_alerts.get(account_id)
+            decided_at = last_judged.get(account_id)
+            # The burst stays in the window for an hour; a case an analyst has
+            # closed reopens only if money moved after that decision.
+            if existing is None and decided_at and burst["ended_at"] <= decided_at:
+                continue
+            explanation = _burst_explanation(
+                account_id, role, burst, fused_by_account.get(account_id), db, as_of
+            )
+            result = _upsert_burst_alert(db, existing, account_id, explanation, as_of)
+            if result is not None:
+                actions.append(result)
+        _timed_commit(db)
+
+    return actions, {
+        "as_of": as_of,
+        "alert_threshold": None,
+        "accounts_scored": len(fused),
+        "eligible_count": len(seen),
+        "expired_count": expired_count,
+        "fused_results": fused,
+        "bursts": bursts,
+        "peak_fused_score": max((row["fused_score"] for row in fused), default=0.0),
+    }
+
+
 def run_detection_cycle(
     db: Session,
     as_of: datetime | None = None,
@@ -784,12 +1023,17 @@ def run_detection_cycle(
         as_of = datetime.now()
 
     def _run() -> tuple[list[AlertActionResult], dict]:
+        global _last_fused
+        if ENABLE_BURST_SCAN:
+            return _run_burst_cycle(db, as_of)
+
         with phase("persist"):
             expired_count = auto_expire_stale_alerts(db, as_of)
 
         primary, secondary, fused_results, ms_meta = (
             compute_fused_scores_multiscale_with_meta(db, as_of)
         )
+        _last_fused = primary
         by_15 = {row["account_id"]: row for row in primary}
         by_60 = {row["account_id"]: row for row in secondary}
         history_rows = [
@@ -886,12 +1130,13 @@ def run_detection_cycle(
         }
         return alert_actions, diagnostics
 
-    if profile:
-        with record_cycle_timing() as spans:
+    with _cycle_lock:
+        if profile:
+            with record_cycle_timing() as spans:
+                alert_actions, diagnostics = _run()
+            diagnostics["timings"] = dict(spans)
+        else:
             alert_actions, diagnostics = _run()
-        diagnostics["timings"] = dict(spans)
-    else:
-        alert_actions, diagnostics = _run()
 
     if return_diagnostics:
         return alert_actions, diagnostics

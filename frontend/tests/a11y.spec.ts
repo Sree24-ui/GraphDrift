@@ -90,6 +90,13 @@ test('account detail has no accessibility violations', async ({ page }) => {
   expect(await scan(page)).toEqual([])
 })
 
+test('attack lab, with a finished run, has no accessibility violations', async ({ page }) => {
+  await page.goto('/lab')
+  await page.getByRole('button', { name: /^Classic mule ring/ }).click()
+  await expect(page.getByRole('heading', { name: /: Classic mule ring$/ })).toBeVisible()
+  expect(await scan(page)).toEqual([])
+})
+
 test('reports has no accessibility violations', async ({ page }) => {
   await page.goto('/reports')
   await expect(page.getByRole('heading', { name: 'Performance Analytics' })).toBeVisible()

@@ -48,6 +48,7 @@ SIMULATION_INTERVAL_SECONDS: float = float(KNOBS["simulation_interval_seconds"])
 MULE_ATTACK_PROBABILITY: float = float(KNOBS["mule_attack_probability"])
 SLOW_DRIP_ATTACK_PROBABILITY: float = float(KNOBS["slow_drip_attack_probability"])
 POOL_SIZE: int = int(KNOBS["pool_size"])
+STARTUP_BACKFILL_MINUTES: int = int(KNOBS["startup_backfill_minutes"])
 
 ALERT_STALENESS_HOURS: int = int(KNOBS["alert_staleness_hours"])
 
@@ -79,6 +80,20 @@ ENABLE_COHUB_SCORING: bool = bool(KNOBS["enable_cohub_scoring"])
 CO_HUB_MAX_SET_SIZE: int = int(KNOBS["co_hub_max_set_size"])
 CO_HUB_SIMILARITY_RATIO: float = float(KNOBS["co_hub_similarity_ratio"])
 CO_HUB_SEPARATION_RATIO: float = float(KNOBS["co_hub_separation_ratio"])
+
+# Layer 3 (app/detection/burst.py). Turning it off restores the two-layer
+# detector, byte for byte.
+ENABLE_BURST_SCAN: bool = bool(KNOBS["enable_burst_scan"])
+BURST_SCALES_MINUTES: tuple[float, ...] = tuple(
+    float(scale) for scale in KNOBS["burst_scales_minutes"]
+)
+BURST_MIN_COUNTERPARTIES: int = int(KNOBS["burst_min_counterparties"])
+BURST_LEG_SIGNIFICANCE: float = float(KNOBS["burst_leg_significance"])
+BURST_MAX_EXPECTED_FALSE_ALARMS: float = float(
+    KNOBS["burst_max_expected_false_alarms"]
+)
+BURST_MIN_FLOW_SHARE: float = float(KNOBS["burst_min_flow_share"])
+BURST_MEMBER_RISK_FACTOR: float = float(KNOBS["burst_member_risk_factor"])
 
 # Off by default: a third fusion signal learned from analyst review decisions.
 # It stays inactive even when enabled until there are enough labels of each

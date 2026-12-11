@@ -23,6 +23,12 @@ export function formatPatternType(pattern: string): string {
   if (pattern === 'fan_in_fan_out') {
     return 'Fan-in / fan-out'
   }
+  if (pattern === 'ring_sender') {
+    return 'Paid into a ring'
+  }
+  if (pattern === 'ring_receiver') {
+    return 'Paid by a ring'
+  }
   if (pattern === 'slow_drip') {
     return 'Slow drip'
   }

@@ -192,6 +192,7 @@ READ_ENDPOINTS = (
     "/api/graph/current",
     "/api/reports/summary",
     "/api/reports/export",
+    "/api/lab/scenarios",
 )
 
 
@@ -211,13 +212,18 @@ def test_reads_succeed_for_analyst_and_admin(auth_env, path):
 
 def test_live_feed_websocket_requires_a_valid_token(auth_env):
     client, _ = auth_env
-    for query in ("", "?token=not-a-jwt"):
+    token = login(client, "analyst")
+    # The last one is a valid token in the URL: refused, because URLs get logged.
+    for url, offered in (
+        ("/ws/live-feed", None),
+        ("/ws/live-feed", ["bearer", "not-a-jwt"]),
+        (f"/ws/live-feed?token={token}", None),
+    ):
         with pytest.raises(WebSocketDisconnect):
-            with client.websocket_connect(f"/ws/live-feed{query}"):
+            with client.websocket_connect(url, subprotocols=offered):
                 pass
 
-    token = login(client, "analyst")
-    with client.websocket_connect(f"/ws/live-feed?token={token}") as ws:
+    with client.websocket_connect("/ws/live-feed", subprotocols=["bearer", token]) as ws:
         assert ws is not None
 
 
@@ -279,7 +285,7 @@ def test_live_feed_closes_when_the_session_expires(auth_env, monkeypatch):
     monkeypatch.setenv("SESSION_TTL_SECONDS", "2")
     token = login(client, "analyst")
     started = _time.monotonic()
-    with client.websocket_connect(f"/ws/live-feed?token={token}") as ws:
+    with client.websocket_connect("/ws/live-feed", subprotocols=["bearer", token]) as ws:
         message = ws.receive()
     assert message["type"] == "websocket.close"
     assert message["code"] == 1008
@@ -345,11 +351,11 @@ def test_logout_revokes_the_token_server_side(auth_env):
 def test_revoked_token_is_refused_by_the_websocket_too(auth_env):
     client, _ = auth_env
     token = login(client, "analyst")
-    with client.websocket_connect(f"/ws/live-feed?token={token}") as ws:
+    with client.websocket_connect("/ws/live-feed", subprotocols=["bearer", token]) as ws:
         assert ws is not None
     client.post("/api/auth/logout", headers=bearer(token))
     with pytest.raises(WebSocketDisconnect):
-        with client.websocket_connect(f"/ws/live-feed?token={token}"):
+        with client.websocket_connect("/ws/live-feed", subprotocols=["bearer", token]):
             pass
 
 

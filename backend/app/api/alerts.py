@@ -79,9 +79,9 @@ def _extract_escalation_history(alert: Alert) -> list[EscalationHistoryEntry]:
         entries.append(
             EscalationHistoryEntry(
                 escalated_at=escalated_at,
-                previous_confidence=item.get("previous_confidence"),
+                previous_confidence=item.get("old_confidence"),
                 new_confidence=item["new_confidence"],
-                previous_risk_score=item.get("previous_risk_score"),
+                previous_risk_score=item.get("old_risk_score"),
                 new_risk_score=item["new_risk_score"],
             )
         )

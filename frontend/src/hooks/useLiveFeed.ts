@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { liveFeedUrl, UNAUTHORIZED_EVENT } from '../api/client'
+import { openLiveFeed, UNAUTHORIZED_EVENT } from '../api/client'
 import type {
   LiveAlertMessage,
   LiveTransactionMessage,
@@ -59,7 +59,7 @@ export function useLiveFeed() {
     wsRef.current = null
 
     setConnectionStatus('connecting')
-    const ws = new WebSocket(liveFeedUrl())
+    const ws = openLiveFeed()
     wsRef.current = ws
 
     ws.onopen = () => {

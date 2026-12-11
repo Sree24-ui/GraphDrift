@@ -15,6 +15,7 @@ import { useQueueShortcuts } from '../hooks/useQueueShortcuts'
 import { useToast } from '../hooks/useToast'
 import { canTransitionTo, getQuickActions } from '../utils/alertActions'
 import { formatRelativeTime, isPeripheralStructural } from '../utils/format'
+import AlertExplainability from './AlertExplainability'
 import ConfidenceBadge from './ConfidenceBadge'
 import ErrorBanner from './ErrorBanner'
 import LoadingSpinner from './LoadingSpinner'
@@ -146,8 +147,8 @@ export default function RingQueue({ queryParams, onTotalChange }: RingQueueProps
       <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
         <p className="text-lg font-medium text-on-surface">No rings yet</p>
         <p className="mt-2 max-w-sm text-sm text-on-surface-variant">
-          Rings appear when Layer 2 community detection (or a peripheral linked
-          to a hub) groups alerts onto a shared ring ID.
+          A ring appears when one account collects from several people and pays
+          several others, faster than chance explains.
         </p>
       </div>
     )
@@ -391,6 +392,9 @@ function RingExpanded({
   return (
     <div className="space-y-4 border-t border-primary/10 bg-surface/40 px-4 py-4">
       <div className="grid gap-3 text-xs text-on-surface-variant lg:grid-cols-2">
+        {explanation.hub_alert_id != null ? (
+          <AlertExplainability alertId={explanation.hub_alert_id} />
+        ) : (
         <div>
           <p className="mb-1 text-[10px] font-medium uppercase tracking-wide">
             Merged explanation
@@ -416,6 +420,7 @@ function RingExpanded({
             {explanation.peripheral_account_ids.length}
           </p>
         </div>
+        )}
         <p className="text-[11px] text-on-surface-variant">
           {detail.reviewed_by_username
             ? `Last reviewed by ${detail.reviewed_by_username}. `

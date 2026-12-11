@@ -7,6 +7,13 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.db import Base
+from app.detection import fusion
+
+
+@pytest.fixture(autouse=True)
+def _forget_last_cycle(monkeypatch):
+    """Scores cached by one test's cycle must not answer another test's query."""
+    monkeypatch.setattr(fusion, "_last_fused", None)
 
 
 @pytest.fixture()

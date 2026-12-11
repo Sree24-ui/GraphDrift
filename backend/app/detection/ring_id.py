@@ -109,6 +109,9 @@ def infer_member_role(
     feature_breakdown: dict | None,
 ) -> str:
     breakdown = feature_breakdown or {}
+    burst = breakdown.get("burst_detail")
+    if burst:
+        return {"hub": "hub", "sender": "fan-in", "receiver": "fan-out"}[burst["role"]]
     peripheral = breakdown.get("peripheral_detail") or {}
     leg = peripheral.get("leg_pattern")
     layer2 = breakdown.get("layer2_detail") or {}

@@ -1,0 +1,283 @@
+{
+  "headline": {
+    "mid_sem": {
+      "per_seed": [
+        {
+          "seed": 42,
+          "precision": 0.725,
+          "recall": 0.6823529411764706,
+          "f1": 0.7030303030303031,
+          "fpr": 0.19298245614035087,
+          "tp": 58,
+          "fp": 22,
+          "fn": 27,
+          "tn": 92,
+          "positives": 85,
+          "negatives": 114,
+          "predicted_positive": 80
+        },
+        {
+          "seed": 123,
+          "precision": 0.7066666666666667,
+          "recall": 0.828125,
+          "f1": 0.762589928057554,
+          "fpr": 0.1732283464566929,
+          "tp": 53,
+          "fp": 22,
+          "fn": 11,
+          "tn": 105,
+          "positives": 64,
+          "negatives": 127,
+          "predicted_positive": 75
+        },
+        {
+          "seed": 7,
+          "precision": 0.5357142857142857,
+          "recall": 0.6521739130434783,
+          "f1": 0.5882352941176471,
+          "fpr": 0.203125,
+          "tp": 30,
+          "fp": 26,
+          "fn": 16,
+          "tn": 102,
+          "positives": 46,
+          "negatives": 128,
+          "predicted_positive": 56
+        },
+        {
+          "seed": 2026,
+          "precision": 0.8,
+          "recall": 0.6545454545454545,
+          "f1": 0.7200000000000001,
+          "fpr": 0.1836734693877551,
+          "tp": 72,
+          "fp": 18,
+          "fn": 38,
+          "tn": 80,
+          "positives": 110,
+          "negatives": 98,
+          "predicted_positive": 90
+        },
+        {
+          "seed": 99,
+          "precision": 0.782608695652174,
+          "recall": 0.6,
+          "f1": 0.6792452830188679,
+          "fpr": 0.20202020202020202,
+          "tp": 72,
+          "fp": 20,
+          "fn": 48,
+          "tn": 79,
+          "positives": 120,
+          "negatives": 99,
+          "predicted_positive": 92
+        }
+      ],
+      "precision": {
+        "mean": 0.7099979296066252,
+        "std": 0.1048613894363294
+      },
+      "recall": {
+        "mean": 0.6834394617530807,
+        "std": 0.08618240462970797
+      },
+      "f1": {
+        "mean": 0.6906201616448744,
+        "std": 0.06482453769754085
+      },
+      "fpr": {
+        "mean": 0.1910058948010002,
+        "std": 0.012667874295304898
+      }
+    },
+    "end_sem": {
+      "per_seed": [
+        {
+          "seed": 42,
+          "precision": 1.0,
+          "recall": 0.9882352941176471,
+          "f1": 0.9940828402366864,
+          "fpr": 0.0,
+          "tp": 84,
+          "fp": 0,
+          "fn": 1,
+          "tn": 114,
+          "positives": 85,
+          "negatives": 114,
+          "predicted_positive": 84
+        },
+        {
+          "seed": 123,
+          "precision": 0.9130434782608695,
+          "recall": 0.984375,
+          "f1": 0.9473684210526315,
+          "fpr": 0.047244094488188976,
+          "tp": 63,
+          "fp": 6,
+          "fn": 1,
+          "tn": 121,
+          "positives": 64,
+          "negatives": 127,
+          "predicted_positive": 69
+        },
+        {
+          "seed": 7,
+          "precision": 0.9375,
+          "recall": 0.6521739130434783,
+          "f1": 0.7692307692307693,
+          "fpr": 0.015625,
+          "tp": 30,
+          "fp": 2,
+          "fn": 16,
+          "tn": 126,
+          "positives": 46,
+          "negatives": 128,
+          "predicted_positive": 32
+        },
+        {
+          "seed": 2026,
+          "precision": 0.99,
+          "recall": 0.9,
+          "f1": 0.9428571428571428,
+          "fpr": 0.01020408163265306,
+          "tp": 99,
+          "fp": 1,
+          "fn": 11,
+          "tn": 97,
+          "positives": 110,
+          "negatives": 98,
+          "predicted_positive": 100
+        },
+        {
+          "seed": 99,
+          "precision": 0.888,
+          "recall": 0.925,
+          "f1": 0.9061224489795918,
+          "fpr": 0.1414141414141414,
+          "tp": 111,
+          "fp": 14,
+          "fn": 9,
+          "tn": 85,
+          "positives": 120,
+          "negatives": 99,
+          "predicted_positive": 125
+        }
+      ],
+      "precision": {
+        "mean": 0.9457086956521739,
+        "std": 0.04840960140826008
+      },
+      "recall": {
+        "mean": 0.8899568414322251,
+        "std": 0.13824168325718714
+      },
+      "f1": {
+        "mean": 0.9119323244713644,
+        "std": 0.08567125698700412
+      },
+      "fpr": {
+        "mean": 0.04289746350699669,
+        "std": 0.05783006546382901
+      }
+    }
+  },
+  "adversarial": {
+    "standard": {
+      "n": 5,
+      "mid_sem": 5,
+      "end_sem": 5
+    },
+    "straddle_15": {
+      "n": 5,
+      "mid_sem": 5,
+      "end_sem": 5
+    },
+    "straddle_60": {
+      "n": 5,
+      "mid_sem": 0,
+      "end_sem": 5
+    },
+    "diluted_hub": {
+      "n": 5,
+      "mid_sem": 0,
+      "end_sem": 5
+    },
+    "minimal_ring": {
+      "n": 5,
+      "mid_sem": 5,
+      "end_sem": 5
+    }
+  },
+  "quiet_hour": {
+    "mid_sem": {
+      "mean": 15.966666666666667,
+      "max": 19
+    },
+    "end_sem": {
+      "mean": 0,
+      "max": 0
+    }
+  },
+  "scenarios": {
+    "standard": {
+      "is_fraud": true,
+      "runs": 10,
+      "mid_sem": 10,
+      "end_sem": 10
+    },
+    "minimal_ring": {
+      "is_fraud": true,
+      "runs": 10,
+      "mid_sem": 1,
+      "end_sem": 10
+    },
+    "diluted_hub": {
+      "is_fraud": true,
+      "runs": 10,
+      "mid_sem": 0,
+      "end_sem": 10
+    },
+    "camouflaged": {
+      "is_fraud": true,
+      "runs": 10,
+      "mid_sem": 10,
+      "end_sem": 10
+    },
+    "slow_drip": {
+      "is_fraud": true,
+      "runs": 10,
+      "mid_sem": 10,
+      "end_sem": 10
+    },
+    "trickle": {
+      "is_fraud": true,
+      "runs": 10,
+      "mid_sem": 10,
+      "end_sem": 0
+    },
+    "busy_shop": {
+      "is_fraud": false,
+      "runs": 10,
+      "mid_sem": 10,
+      "end_sem": 0
+    },
+    "payroll": {
+      "is_fraud": false,
+      "runs": 10,
+      "mid_sem": 10,
+      "end_sem": 0
+    },
+    "split_bill": {
+      "is_fraud": false,
+      "runs": 10,
+      "mid_sem": 10,
+      "end_sem": 0
+    },
+    "organiser": {
+      "is_fraud": false,
+      "runs": 10,
+      "mid_sem": 10,
+      "end_sem": 10
+    }
+  }
+}

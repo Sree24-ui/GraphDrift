@@ -10,6 +10,7 @@ import MaterialIcon from './MaterialIcon'
 const navItems = [
   { to: '/', label: 'Live Monitor', icon: 'monitoring', end: true },
   { to: '/alerts', label: 'Alert Queue', icon: 'warning' },
+  { to: '/lab', label: 'Attack Lab', icon: 'science' },
   { to: '/reports', label: 'Reports', icon: 'assessment' },
   { to: '/settings', label: 'Settings', icon: 'settings' },
 ]
